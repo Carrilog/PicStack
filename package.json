@@ -1,0 +1,108 @@
+{
+  "name": "picstack",
+  "productName": "PicStack",
+  "version": "1.0.0",
+  "description": "Eagle-style macOS visual asset manager with overlapping stacked photo groups, infinite canvas, Xiaohongshu Chrome extension, and LAN mobile PWA sync",
+  "author": "Carrilog",
+  "license": "MIT",
+  "homepage": "https://github.com/Carrilog/PicStack",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Carrilog/PicStack.git"
+  },
+  "main": "desktop/main.mjs",
+  "scripts": {
+    "install:all": "npm install && npm --prefix web install",
+    "dev": "node scripts/dev.mjs",
+    "dev:server": "node --watch server/src/index.js",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix web run build",
+    "build": "npm run build:web",
+    "start": "node server/src/index.js",
+    "test": "node --test server/test/*.test.js",
+    "desktop:dev": "npm run build:web && electron .",
+    "desktop:icons": "node scripts/build-icons.mjs",
+    "dist:mac": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64",
+    "dist:mac:dir": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64 --dir"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "multer": "^2.0.0",
+    "nanoid": "^5.1.5",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.34.1"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.carrilog.picstack",
+    "productName": "PicStack",
+    "copyright": "Copyright © 2026 Carrilog",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "server/package.json",
+      "server/src/**/*",
+      "web/dist/**/*",
+      "package.json",
+      "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}",
+      "!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "extension",
+        "to": "extension"
+      }
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "**/node_modules/sharp/**/*",
+      "**/node_modules/@img/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.icns",
+      "darkModeSupport": true,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64"]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "PicStack ${version}",
+      "artifactName": "PicStack-${version}-${arch}.dmg",
+      "contents": [
+        {
+          "x": 140,
+          "y": 170
+        },
+        {
+          "x": 400,
+          "y": 170,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 340
+      }
+    }
+  }
+}

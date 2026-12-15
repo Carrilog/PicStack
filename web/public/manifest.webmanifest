@@ -1,0 +1,24 @@
+{
+  "name": "PicStack 叠图",
+  "short_name": "PicStack",
+  "description": "支持叠图组图画布、小红书一键采集与手机局域网同步的图片管理工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#18191C",
+  "theme_color": "#18191C",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

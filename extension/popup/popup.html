@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>PicStack 叠图助手</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <div class="logo">叠</div>
+          <div>
+            <div class="brand-name">PicStack 叠图助手</div>
+            <div class="status-line" id="connStatus">正在连接本地服务...</div>
+          </div>
+        </div>
+        <button class="icon-btn" id="openAppBtn" title="打开 PicStack 画布">画布 ↗</button>
+      </header>
+
+      <!-- Auto-detected Xiaohongshu Post Card -->
+      <section class="card xhs-card" id="xhsCard" style="display: none">
+        <div class="card-title">
+          <span class="xhs-badge">小红书</span>
+          <span id="xhsPostTitle">检测到小红书帖子</span>
+        </div>
+        <div class="xhs-meta" id="xhsMeta">正在解析组图...</div>
+        <button class="primary-btn xhs-btn" id="saveXhsBtn">
+          一键存为叠图组图
+        </button>
+      </section>
+
+      <!-- Universal Webpage Batch Capture -->
+      <section class="card">
+        <button class="primary-btn" id="batchBtn">
+          批量抓取当前网页图片（打包组图 / 散图）
+        </button>
+        <p class="hint">快捷键：<code>Alt + Shift + S</code>，也可直接拖拽网页图片至底部浮窗。</p>
+      </section>
+
+      <!-- Default Save Target & Tags -->
+      <section class="card form-card">
+        <div class="field-row">
+          <label for="folderSelect">默认保存文件夹</label>
+          <select id="folderSelect">
+            <option value="">自动 / 未分类</option>
+          </select>
+        </div>
+        <div class="field-row">
+          <label for="tagsInput">附加标签（逗号或空格分隔）</label>
+          <input id="tagsInput" placeholder="如：参考 配色 穿搭" />
+        </div>
+        <div class="field-row">
+          <label for="serverUrlInput">本地服务地址</label>
+          <div class="inline-row">
+            <input id="serverUrlInput" placeholder="http://127.0.0.1:41600" />
+            <button class="small-btn" id="saveConfigBtn">保存</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="feedback" id="feedback"></div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+web/node_modules/
+server/node_modules/
+
+# Build & Release outputs
+web/dist/
+release/
+build/icon.iconset/
+*.tsbuildinfo
+*.dmg
+*.zip
+
+# User runtime library data
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# OS & Editor files
+.DS_Store
+.vscode/
+.idea/
+*.log
+npm-debug.log*
