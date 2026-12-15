@@ -22,8 +22,8 @@
     "test": "node --test server/test/*.test.js",
     "desktop:dev": "npm run build:web && electron .",
     "desktop:icons": "node scripts/build-icons.mjs",
-    "dist:mac": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64",
-    "dist:mac:dir": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64 --dir"
+    "dist:mac": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64 --publish never",
+    "dist:mac:dir": "npm run build:web && npm run desktop:icons && electron-builder --mac --arm64 --dir --publish never"
   },
   "dependencies": {
     "cors": "^2.8.5",
