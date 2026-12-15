@@ -19,9 +19,14 @@ import { getLanAddresses } from '../server/src/utils/network.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, '..');
 
+// Lock canonical macOS app name so overwriting /Applications/PicStack.app on update
+// ALWAYS resolves to the exact same persistent user library directory without data loss.
+app.setName('PicStack');
+
 const PORT = Number(process.env.PORT || 41600);
 const DATA_DIR =
-  process.env.PICSTACK_DATA_DIR || path.join(app.getPath('userData'), 'library');
+  process.env.PICSTACK_DATA_DIR ||
+  path.join(app.getPath('appData'), 'PicStack', 'library');
 const WEB_DIST_DIR = path.join(projectRoot, 'web', 'dist');
 
 function getExtensionDir() {

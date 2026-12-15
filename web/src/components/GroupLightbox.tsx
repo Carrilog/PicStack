@@ -14,6 +14,7 @@ import {
   Layers,
   Tag as TagIcon,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { api } from '../api/client';
@@ -25,6 +26,7 @@ export const GroupLightbox: React.FC = () => {
     lightboxImageIndex,
     closeLightbox,
     setLightboxImageIndex,
+    setTagModalTarget,
     refreshAll,
     notify,
   } = useLibraryStore();
@@ -34,6 +36,8 @@ export const GroupLightbox: React.FC = () => {
   const [sheetMode, setSheetMode] = useState(false);
   const [showInfo, setShowInfo] = useState(true);
   const [tagDraft, setTagDraft] = useState('');
+  const [imgTagDraft, setImgTagDraft] = useState('');
+  const [captionDraft, setCaptionDraft] = useState('');
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
   // Order images with cover first to match stack card order
@@ -53,7 +57,8 @@ export const GroupLightbox: React.FC = () => {
 
   useEffect(() => {
     setZoom(1);
-  }, [safeIndex, lightboxAssetId]);
+    setCaptionDraft(currentImg?.caption || '');
+  }, [safeIndex, lightboxAssetId, currentImg?.id, currentImg?.caption]);
 
   useEffect(() => {
     if (!asset) return;
@@ -84,11 +89,26 @@ export const GroupLightbox: React.FC = () => {
 
   const handleAddTag = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = tagDraft.trim().replace(/^#+/, '');
-    if (!clean) return;
-    const next = [...new Set([...asset.tags.map((t) => t.name), clean])];
+    const parts = tagDraft
+      .split(/[,，\s]+/)
+      .map((s) => s.trim().replace(/^#+/, ''))
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    const next = [...new Set([...asset.tags.map((t) => t.name), ...parts])];
     setTagDraft('');
     await api.updateAsset(asset.id, { tags: next });
+    await refreshAll();
+  };
+
+  const handleAddImageTag = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parts = imgTagDraft
+      .split(/[,，\s]+/)
+      .map((s) => s.trim().replace(/^#+/, ''))
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    setImgTagDraft('');
+    await api.updateImage(currentImg.id, { addTags: parts });
     await refreshAll();
   };
 
@@ -229,6 +249,7 @@ export const GroupLightbox: React.FC = () => {
                     <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-zinc-300">
                       <span>第 {idx + 1} 张</span>
                       <span className="text-zinc-500 tabular-nums">
+                        {img.tags?.length ? `${img.tags.length} 标签 · ` : ''}
                         {img.width}×{img.height}
                       </span>
                     </div>
@@ -341,23 +362,126 @@ export const GroupLightbox: React.FC = () => {
               </a>
             )}
 
-            {/* Quick Tag Editor */}
-            <div className="mb-4 border-t border-white/10 pt-3">
-              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
-                <TagIcon className="h-3.5 w-3.5" />
-                <span>标签</span>
+            {/* Per-Image Independent Tagging & Caption (when viewing a photo inside a group) */}
+            {isGroup && (
+              <div className="mb-4 border-t border-white/10 pt-3">
+                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#E5E7EB]">
+                  <span className="flex items-center gap-1.5">
+                    <TagIcon className="h-3.5 w-3.5 text-[#0A84FF]" />
+                    <span>当前照片独立标签 ({safeIndex + 1}/{images.length})</span>
+                  </span>
+                </div>
+
+                {currentImg.tags && currentImg.tags.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {currentImg.tags.map((t) => (
+                      <span
+                        key={t.id}
+                        className="inline-flex items-center gap-1 rounded-[5px] bg-white/[0.08] px-2 py-0.5 text-[11px] text-[#E5E7EB]"
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: t.color || '#8B909B' }}
+                        />
+                        <span>{t.name}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.updateImage(currentImg.id, { removeTags: [t.name] });
+                            await refreshAll();
+                          }}
+                          className="text-zinc-400 hover:text-white"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <form onSubmit={handleAddImageTag} className="mb-2 flex gap-1">
+                  <input
+                    value={imgTagDraft}
+                    onChange={(e) => setImgTagDraft(e.target.value)}
+                    placeholder="仅给当前这张照片加标签..."
+                    className="flex-1 rounded-[5px] bg-[#121418] px-2.5 py-1.5 text-xs text-white outline-none ring-1 ring-white/10 focus:ring-[#0A84FF]"
+                  />
+                  <button
+                    type="submit"
+                    className="flex h-7 w-7 items-center justify-center rounded-[5px] bg-white/10 text-white hover:bg-[#0A84FF]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+
+                <input
+                  value={captionDraft}
+                  onChange={(e) => setCaptionDraft(e.target.value)}
+                  onBlur={async () => {
+                    if (captionDraft !== (currentImg.caption || '')) {
+                      await api.updateImage(currentImg.id, { caption: captionDraft });
+                      await refreshAll();
+                    }
+                  }}
+                  placeholder="单张照片备注..."
+                  className="w-full rounded-[5px] bg-[#121418] px-2.5 py-1.5 text-[11.5px] text-zinc-200 placeholder-zinc-600 outline-none ring-1 ring-white/10 focus:ring-[#0A84FF]"
+                />
+
+                {currentImg.aiDescription && (
+                  <div className="mt-2 rounded-md bg-white/[0.04] p-2 text-[11px] leading-relaxed text-zinc-300">
+                    <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-[#7CC4FF]">
+                      <Sparkles className="h-3 w-3" />
+                      <span>AI 画面特点</span>
+                    </div>
+                    {currentImg.aiDescription}
+                  </div>
+                )}
               </div>
-              <div className="mb-2 flex flex-wrap gap-1.5">
+            )}
+
+            {/* Asset / Whole-Group Tag Editor */}
+            <div className="mb-4 border-t border-white/10 pt-3">
+              <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                <span className="flex items-center gap-1.5">
+                  <TagIcon className="h-3.5 w-3.5" />
+                  <span>{isGroup ? '整组共用标签' : '照片标签'}</span>
+                </span>
+                {isGroup && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTagModalTarget({ type: 'group_images', assetId: asset.id })
+                    }
+                    className="rounded bg-white/[0.08] px-1.5 py-0.5 text-[10.5px] text-zinc-200 hover:bg-white/[0.16]"
+                  >
+                    全组批量打标
+                  </button>
+                )}
+              </div>
+              <div className="mb-2 flex flex-wrap gap-1">
                 {asset.tags.map((t) => (
                   <span
                     key={t.id}
-                    className="rounded-full px-2 py-0.5 text-[11px]"
-                    style={{
-                      backgroundColor: `${t.color || '#5E8BFF'}26`,
-                      color: t.color || '#93B4FF',
-                    }}
+                    className="inline-flex items-center gap-1 rounded-[5px] bg-white/[0.07] px-2 py-0.5 text-[11px] text-[#D8DBE2]"
                   >
-                    #{t.name}
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: t.color || '#8B909B' }}
+                    />
+                    <span>{t.name}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const next = asset.tags
+                          .map((x) => x.name)
+                          .filter((n) => n !== t.name);
+                        await api.updateAsset(asset.id, { tags: next });
+                        await refreshAll();
+                      }}
+                      className="text-zinc-500 hover:text-white"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
                   </span>
                 ))}
               </div>
@@ -365,12 +489,12 @@ export const GroupLightbox: React.FC = () => {
                 <input
                   value={tagDraft}
                   onChange={(e) => setTagDraft(e.target.value)}
-                  placeholder="快速打标签..."
-                  className="flex-1 rounded-md bg-[#121418] px-2.5 py-1.5 text-xs text-white outline-none ring-1 ring-white/10 focus:ring-[#3B82F6]"
+                  placeholder={isGroup ? '添加整组标签...' : '快速打标签...'}
+                  className="flex-1 rounded-[5px] bg-[#121418] px-2.5 py-1.5 text-xs text-white outline-none ring-1 ring-white/10 focus:ring-[#0A84FF]"
                 />
                 <button
                   type="submit"
-                  className="flex h-7 w-7 items-center justify-center rounded-md bg-white/10 text-white hover:bg-[#3B82F6]"
+                  className="flex h-7 w-7 items-center justify-center rounded-[5px] bg-white/10 text-white hover:bg-[#0A84FF]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>

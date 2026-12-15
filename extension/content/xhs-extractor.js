@@ -1,8 +1,8 @@
 /**
- * PicStack Xiaohongshu (小红书) Specialized Post Group Extractor
- * Extracts all high-resolution images of a Xiaohongshu post (via MAIN-world __INITIAL_STATE__
- * + resilient DOM swiper fallback), title, full post text, author, and #hashtags,
- * and injects a sleek floating "叠图收藏组图" action button on post pages & modals.
+ * PicStack Xiaohongshu (小红书) Post Group Extractor + Folder/Tag Save Popover
+ * Clicking the floating button lets you pick which PicStack folder to save into
+ * (synced live from PicStack desktop, with inline "+ 新建文件夹"), edit title/tags,
+ * and save the entire post as a stacked photo group!
  */
 (() => {
   if (window.__PICSTACK_XHS_READY__) return;
@@ -13,7 +13,6 @@
     let url = raw.trim();
     if (url.startsWith('//')) url = 'https:' + url;
     if (url.startsWith('http://')) url = url.replace('http://', 'https://');
-    // Skip avatars, icons, emojis, video poster tiny thumbs
     if (
       url.includes('avatar') ||
       url.includes('fe-platform') ||
@@ -27,7 +26,6 @@
   }
 
   function dedupeKey(url) {
-    // Xiaohongshu image keys look like /1040g00830...!<suffix>
     try {
       const u = new URL(url);
       return u.pathname.split('!')[0];
@@ -46,7 +44,6 @@
     const imgCandidates = [];
     const seen = new Set();
 
-    // Prioritize swiper slides (excluding cloned loop slides!)
     const slideNodes = container.querySelectorAll(
       '.swiper-slide:not(.swiper-slide-duplicate) img, .note-slider-img, .media-container img, .slider-container img'
     );
@@ -68,7 +65,6 @@
       addUrl(img.currentSrc || img.src || img.getAttribute('data-src'));
     });
 
-    // Also check background-image style inside swiper slides (XHS sometimes renders divs!)
     if (imgCandidates.length === 0) {
       container
         .querySelectorAll('.swiper-slide:not(.swiper-slide-duplicate) [style*="background-image"]')
@@ -98,7 +94,6 @@
       if (txt && txt.length <= 24) tagSet.add(txt);
     });
 
-    // Also parse #hashtags from description text
     const descText = (descEl?.innerText || '').trim();
     const hashMatches = descText.match(/#([^\s#\[\]]{1,20})/g) || [];
     hashMatches.forEach((m) => tagSet.add(m.slice(1)));
@@ -119,7 +114,6 @@
   }
 
   async function extractCurrentXhsPost() {
-    // Prefer MAIN world __INITIAL_STATE__ (captures ALL slides even before swiping!)
     const stateRes = await chrome.runtime
       .sendMessage({ type: 'PICSTACK_READ_XHS_STATE' })
       .catch(() => null);
@@ -127,7 +121,6 @@
 
     const stateData = stateRes?.data;
     if (stateData && stateData.images && stateData.images.length > 0) {
-      // Merge tags from both sources
       const mergedTags = [...new Set([...(stateData.tags || []), ...(domData.tags || [])])];
       return {
         title: stateData.title || domData.title,
@@ -152,13 +145,13 @@
       zIndex: '2147483647',
       padding: '10px 16px',
       borderRadius: '999px',
-      fontSize: '13px',
-      fontWeight: '600',
+      fontSize: '12.5px',
+      fontWeight: '500',
       color: '#fff',
-      background: isError ? 'rgba(225,29,72,0.95)' : 'rgba(24,28,38,0.95)',
+      background: isError ? 'rgba(225,29,72,0.95)' : 'rgba(28,30,36,0.95)',
       border: isError
         ? '1px solid rgba(251,113,133,0.45)'
-        : '1px solid rgba(59,130,246,0.55)',
+        : '1px solid rgba(255,255,255,0.14)',
       boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
       backdropFilter: 'blur(12px)',
       fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
@@ -172,38 +165,51 @@
   }
 
   async function saveCurrentPost(overrides = {}) {
-    const post = await extractCurrentXhsPost();
+    const post = overrides.preExtracted || (await extractCurrentXhsPost());
     if (!post.images || post.images.length === 0) {
       showToast('未检测到小红书帖子图片，请先点开一篇图文笔记', true);
       return { ok: false, error: '未检测到图片' };
     }
 
+    const tags = overrides.tags
+      ? overrides.tags
+      : [...new Set([...(post.tags || []), ...(overrides.extraTags || [])])];
+
+    const payload = {
+      mode: 'group',
+      title: overrides.title || post.title || '小红书组图',
+      description: post.description || '',
+      author: post.author || '',
+      sourceUrl: post.sourceUrl || location.href,
+      sourceType: 'xiaohongshu',
+      tags,
+      referer: 'https://www.xiaohongshu.com/',
+      images: post.images,
+    };
+    if (overrides.folderId !== undefined) {
+      payload.folderId = overrides.folderId;
+    }
+
     const res = await chrome.runtime.sendMessage({
       type: 'PICSTACK_INGEST',
-      payload: {
-        mode: 'group',
-        title: overrides.title || post.title || '小红书组图',
-        description: post.description || '',
-        author: post.author || '',
-        sourceUrl: post.sourceUrl || location.href,
-        sourceType: 'xiaohongshu',
-        folderId: overrides.folderId || null,
-        tags: [...new Set([...(post.tags || []), ...(overrides.extraTags || [])])],
-        referer: 'https://www.xiaohongshu.com/',
-        images: post.images,
-      },
+      payload,
     });
 
     if (res?.ok) {
-      showToast(`已存为叠图组图「${(post.title || '小红书').slice(0, 16)}」(${res.result.savedImageCount}P)`);
+      showToast(
+        `已存为叠图组图「${(payload.title || '小红书').slice(0, 16)}」(${res.result.savedImageCount}P)`
+      );
     } else {
-      showToast(`保存失败：${res?.error || '请启动本地 PicStack 服务'}`, true);
+      showToast(`保存失败：${res?.error || '请启动本地 PicStack 应用'}`, true);
     }
     return res;
   }
 
-  // Inject floating action pill whenever a Xiaohongshu note page or modal is visible
+  // Sleek Floating Button + Live Folder Picker Popover
   let fabHost = null;
+  let popoverEl = null;
+  let shadowRef = null;
+
   function isNoteVisible() {
     return Boolean(
       location.pathname.includes('/explore/') ||
@@ -213,11 +219,85 @@
     );
   }
 
+  async function openSavePopover() {
+    if (!shadowRef) return;
+    popoverEl = shadowRef.getElementById('popover');
+    const thumbsEl = shadowRef.getElementById('thumbs');
+    const titleInput = shadowRef.getElementById('titleInput');
+    const folderSelect = shadowRef.getElementById('folderSelect');
+    const tagsInput = shadowRef.getElementById('tagsInput');
+    const metaHint = shadowRef.getElementById('metaHint');
+    const confirmBtn = shadowRef.getElementById('confirmBtn');
+
+    popoverEl.style.display = 'block';
+    metaHint.textContent = '正在解析笔记与同步 PicStack 文件夹...';
+    confirmBtn.disabled = true;
+
+    const [post, meta] = await Promise.all([
+      extractCurrentXhsPost(),
+      chrome.runtime.sendMessage({ type: 'PICSTACK_GET_META' }).catch(() => null),
+    ]);
+
+    if (!post.images || post.images.length === 0) {
+      metaHint.textContent = '⚠️ 未检测到笔记图片，请先点开一篇图文笔记';
+      return;
+    }
+
+    shadowRef.__currentPost = post;
+    titleInput.value = post.title || '小红书组图';
+    tagsInput.value = (post.tags || []).join(' ');
+    metaHint.textContent = `解析到 ${post.images.length} 张原图${
+      post.author ? ` · ${post.author}` : ''
+    }`;
+
+    thumbsEl.innerHTML = '';
+    post.images.slice(0, 6).forEach((img, idx) => {
+      const box = document.createElement('div');
+      box.className = 'thumb';
+      box.innerHTML = `<img src="${img.url}" /><span>${idx + 1}</span>`;
+      thumbsEl.appendChild(box);
+    });
+    if (post.images.length > 6) {
+      const more = document.createElement('div');
+      more.className = 'thumb more';
+      more.textContent = `+${post.images.length - 6}`;
+      thumbsEl.appendChild(more);
+    }
+
+    folderSelect.innerHTML = '<option value="">未分类</option>';
+    if (meta?.ok) {
+      const folders = meta.folders || [];
+      folders.forEach((f) => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent =
+          f.id === meta.activeFolderId
+            ? `${f.displayLabel || f.name}（PicStack 当前打开）`
+            : f.displayLabel || f.name;
+        folderSelect.appendChild(opt);
+      });
+      // Smart default: PicStack's currently focused folder -> last extension folder -> saved default -> 小红书收藏
+      const preferred =
+        meta.activeFolderId ||
+        meta.lastExtensionFolderId ||
+        meta.config?.defaultFolderId ||
+        folders.find((f) => f.id === 'fld_xhs' || f.name === '小红书收藏')?.id ||
+        '';
+      folderSelect.value = preferred;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = `存为叠图组图 (${post.images.length}P)`;
+    } else {
+      metaHint.textContent = '⚠️ 未连接到 PicStack，请先打开电脑上的 PicStack App';
+      confirmBtn.disabled = true;
+    }
+  }
+
   function ensureFab() {
     if (!isNoteVisible()) {
       if (fabHost) {
         fabHost.remove();
         fabHost = null;
+        shadowRef = null;
       }
       return;
     }
@@ -233,64 +313,196 @@
     });
 
     const shadow = fabHost.attachShadow({ mode: 'open' });
+    shadowRef = shadow;
     shadow.innerHTML = `
       <style>
+        * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
+        .wrap { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+        .popover {
+          display: none;
+          width: 324px;
+          background: rgba(26, 28, 33, 0.97);
+          border: 1px solid rgba(255,255,255,0.12);
+          border-radius: 14px;
+          padding: 13px;
+          color: #ECEEF2;
+          box-shadow: 0 22px 60px rgba(0,0,0,0.65);
+          backdrop-filter: blur(18px);
+        }
+        .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .pop-title { font-size: 13px; font-weight: 600; }
+        .close-x { background: transparent; border: none; color: #8E939F; cursor: pointer; font-size: 15px; padding: 2px 5px; }
+        .close-x:hover { color: #fff; }
+        .meta { font-size: 11px; color: #9CA3AF; margin-bottom: 8px; }
+        .thumbs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
+        .thumb { position: relative; width: 44px; height: 54px; border-radius: 5px; overflow: hidden; flex-shrink: 0; background: #141518; border: 1px solid rgba(255,255,255,0.1); }
+        .thumb img { width: 100%; height: 100%; object-fit: cover; }
+        .thumb span { position: absolute; right: 2px; bottom: 2px; font-size: 9px; background: rgba(0,0,0,0.72); color: #fff; padding: 0 3px; border-radius: 3px; }
+        .thumb.more { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9CA3AF; }
+        .field { margin-bottom: 8px; }
+        .field label { display: block; font-size: 11px; color: #8E939F; margin-bottom: 4px; }
+        .input, .select {
+          width: 100%; height: 30px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.1);
+          background: #141518; color: #fff; padding: 0 9px; font-size: 12px; outline: none;
+        }
+        .input:focus, .select:focus { border-color: #0A84FF; }
+        .folder-row { display: flex; gap: 6px; }
+        .mini-btn {
+          flex-shrink: 0; height: 30px; padding: 0 9px; border-radius: 7px;
+          border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.07);
+          color: #E5E7EB; font-size: 11.5px; cursor: pointer;
+        }
+        .mini-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
+        .new-folder-row { display: none; gap: 6px; margin-top: 6px; }
+        .confirm-btn {
+          width: 100%; height: 34px; border: none; border-radius: 8px; margin-top: 4px;
+          background: #0A84FF; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+        }
+        .confirm-btn:hover { background: #0071E3; }
+        .confirm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .fab {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          padding: 10px 16px;
-          border-radius: 999px;
-          border: 1px solid rgba(255,255,255,0.16);
-          background: linear-gradient(135deg, #2563EB 0%, #4F46E5 100%);
-          color: #fff;
-          font-size: 13px;
-          font-weight: 600;
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-          cursor: pointer;
-          box-shadow: 0 12px 32px rgba(37, 99, 235, 0.45);
-          transition: transform 0.16s ease, box-shadow 0.16s ease;
+          display: flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
+          border: 1px solid rgba(255,255,255,0.16); background: #1D1F25; color: #fff;
+          font-size: 12.5px; font-weight: 600; cursor: pointer;
+          box-shadow: 0 12px 32px rgba(0,0,0,0.48); transition: transform 0.15s ease, background 0.15s ease;
         }
-        .fab:hover {
-          transform: translateY(-2px) scale(1.02);
-          box-shadow: 0 16px 40px rgba(37, 99, 235, 0.6);
-        }
-        .fab:disabled {
-          opacity: 0.7;
-          cursor: wait;
-        }
-        svg { width: 16px; height: 16px; flex-shrink: 0; }
+        .fab:hover { transform: translateY(-1px); background: #0A84FF; }
+        svg { width: 15px; height: 15px; flex-shrink: 0; }
       </style>
-      <button class="fab" id="saveBtn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-          <polyline points="2 17 12 22 22 17"></polyline>
-          <polyline points="2 12 12 17 22 12"></polyline>
-        </svg>
-        <span id="label">叠图收藏组图</span>
-      </button>
+
+      <div class="wrap">
+        <div class="popover" id="popover">
+          <div class="pop-head">
+            <span class="pop-title">收藏到 PicStack 叠图库</span>
+            <button class="close-x" id="closePop">✕</button>
+          </div>
+          <div class="meta" id="metaHint">正在解析...</div>
+          <div class="thumbs" id="thumbs"></div>
+
+          <div class="field">
+            <label>保存到文件夹</label>
+            <div class="folder-row">
+              <select class="select" id="folderSelect"></select>
+              <button type="button" class="mini-btn" id="toggleNewFolder">+ 新建</button>
+            </div>
+            <div class="new-folder-row" id="newFolderRow">
+              <input class="input" id="newFolderInput" placeholder="输入新文件夹名称..." />
+              <button type="button" class="mini-btn" id="createFolderBtn">确定</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>组图标题</label>
+            <input class="input" id="titleInput" placeholder="输入组图标题" />
+          </div>
+
+          <div class="field">
+            <label>标签（空格或逗号分隔）</label>
+            <input class="input" id="tagsInput" placeholder="如：胶片 街拍 构图" />
+          </div>
+
+          <button type="button" class="confirm-btn" id="confirmBtn">存为叠图组图</button>
+        </div>
+
+        <button class="fab" id="openBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+          <span>叠图收藏组图</span>
+        </button>
+      </div>
     `;
 
-    const btn = shadow.getElementById('saveBtn');
-    const label = shadow.getElementById('label');
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      label.textContent = '正在采集组图...';
+    const openBtn = shadow.getElementById('openBtn');
+    const closePop = shadow.getElementById('closePop');
+    const pop = shadow.getElementById('popover');
+    const folderSelect = shadow.getElementById('folderSelect');
+    const toggleNewFolder = shadow.getElementById('toggleNewFolder');
+    const newFolderRow = shadow.getElementById('newFolderRow');
+    const newFolderInput = shadow.getElementById('newFolderInput');
+    const createFolderBtn = shadow.getElementById('createFolderBtn');
+    const confirmBtn = shadow.getElementById('confirmBtn');
+
+    openBtn.addEventListener('click', () => {
+      if (pop.style.display === 'block') {
+        pop.style.display = 'none';
+      } else {
+        void openSavePopover();
+      }
+    });
+
+    closePop.addEventListener('click', () => {
+      pop.style.display = 'none';
+    });
+
+    toggleNewFolder.addEventListener('click', () => {
+      const showing = newFolderRow.style.display === 'flex';
+      newFolderRow.style.display = showing ? 'none' : 'flex';
+      if (!showing) newFolderInput.focus();
+    });
+
+    createFolderBtn.addEventListener('click', async () => {
+      const name = newFolderInput.value.trim();
+      if (!name) return;
+      createFolderBtn.disabled = true;
+      const res = await chrome.runtime.sendMessage({
+        type: 'PICSTACK_CREATE_FOLDER',
+        name,
+      });
+      createFolderBtn.disabled = false;
+      if (res?.ok) {
+        folderSelect.innerHTML = '<option value="">未分类</option>';
+        (res.folders || []).forEach((f) => {
+          const opt = document.createElement('option');
+          opt.value = f.id;
+          opt.textContent = f.displayLabel || f.name;
+          folderSelect.appendChild(opt);
+        });
+        folderSelect.value = res.folder.id;
+        newFolderInput.value = '';
+        newFolderRow.style.display = 'none';
+      }
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = '正在下载并保存组图...';
       try {
-        await saveCurrentPost();
+        const tags = shadow
+          .getElementById('tagsInput')
+          .value.split(/[,，\s]+/)
+          .map((s) => s.trim().replace(/^#+/, ''))
+          .filter(Boolean);
+
+        const res = await saveCurrentPost({
+          preExtracted: shadow.__currentPost,
+          title: shadow.getElementById('titleInput').value.trim(),
+          folderId: folderSelect.value || null,
+          tags,
+        });
+        if (res?.ok) {
+          pop.style.display = 'none';
+        }
       } finally {
-        btn.disabled = false;
-        label.textContent = '叠图收藏组图';
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '存为叠图组图';
       }
     });
 
     document.body.appendChild(fabHost);
   }
 
-  // Listen for Popup / Context Menu commands
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.type === 'PICSTACK_PREVIEW_XHS') {
       extractCurrentXhsPost().then((data) => sendResponse({ ok: true, data }));
+      return true;
+    }
+    if (msg.type === 'PICSTACK_OPEN_XHS_DIALOG') {
+      ensureFab();
+      void openSavePopover();
+      sendResponse({ ok: true });
       return true;
     }
     if (msg.type === 'PICSTACK_CAPTURE_XHS') {
@@ -299,7 +511,6 @@
     }
   });
 
-  // Watch SPA route changes & modal opens on Xiaohongshu
   ensureFab();
   const observer = new MutationObserver(() => ensureFab());
   observer.observe(document.documentElement, { childList: true, subtree: true });

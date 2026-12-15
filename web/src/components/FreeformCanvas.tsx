@@ -11,6 +11,10 @@ import {
   Grid2x2,
   Maximize2,
   Sparkles,
+  BoxSelect,
+  Hand,
+  Tag,
+  X,
 } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { api } from '../api/client';
@@ -27,10 +31,13 @@ export const FreeformCanvas: React.FC = () => {
     activeFolderId,
     selectedIds,
     selectOnly,
+    setSelectedIds,
     toggleSelect,
     clearSelection,
     openLightbox,
     mergeTwoAssets,
+    mergeSelectedIntoGroup,
+    setTagModalTarget,
     notify,
   } = useLibraryStore();
 
@@ -41,6 +48,13 @@ export const FreeformCanvas: React.FC = () => {
   const [nodes, setNodes] = useState<Record<string, NodeState>>({});
   const [hoveredMergeTarget, setHoveredMergeTarget] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [canvasTool, setCanvasTool] = useState<'select' | 'pan'>('select');
+  const [marquee, setMarquee] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const saveTimerRef = useRef<number | null>(null);
   const nodesRef = useRef<Record<string, NodeState>>({});
@@ -156,25 +170,83 @@ export const FreeformCanvas: React.FC = () => {
     }
   };
 
-  const startPan = (e: React.PointerEvent) => {
+  // Left-drag on empty canvas: Box-Select by default (or Pan when in Pan tool / middle-button / Alt held!)
+  const startBackgroundPointer = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
-    clearSelection();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const origX = viewport.x;
-    const origY = viewport.y;
+    const isPanMode = canvasTool === 'pan' || e.button === 1 || e.altKey;
+
+    if (isPanMode) {
+      clearSelection();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const origX = viewport.x;
+      const origY = viewport.y;
+
+      const onMove = (ev: PointerEvent) => {
+        setViewport((vp) => ({
+          ...vp,
+          x: origX + (ev.clientX - startX),
+          y: origY + (ev.clientY - startY),
+        }));
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      return;
+    }
+
+    // Marquee Box-Select mode on Freeform Canvas!
+    const container = containerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const startX = e.clientX - rect.left;
+    const startY = e.clientY - rect.top;
+    const additive = e.metaKey || e.ctrlKey || e.shiftKey;
+    const initial = additive ? [...useLibraryStore.getState().selectedIds] : [];
+    let active = false;
 
     const onMove = (ev: PointerEvent) => {
-      setViewport((vp) => ({
-        ...vp,
-        x: origX + (ev.clientX - startX),
-        y: origY + (ev.clientY - startY),
-      }));
+      const curX = ev.clientX - rect.left;
+      const curY = ev.clientY - rect.top;
+      const dx = curX - startX;
+      const dy = curY - startY;
+      if (!active && Math.hypot(dx, dy) < 4) return;
+      active = true;
+
+      const left = Math.min(startX, curX);
+      const top = Math.min(startY, curY);
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+      setMarquee({ left, top, width, height });
+
+      const bx1 = rect.left + left;
+      const by1 = rect.top + top;
+      const bx2 = bx1 + width;
+      const by2 = by1 + height;
+
+      const hits = new Set<string>(initial);
+      container.querySelectorAll<HTMLElement>('[data-canvas-asset-id]').forEach((el) => {
+        const cr = el.getBoundingClientRect();
+        if (cr.right >= bx1 && cr.left <= bx2 && cr.bottom >= by1 && cr.top <= by2) {
+          if (el.dataset.canvasAssetId) hits.add(el.dataset.canvasAssetId);
+        }
+      });
+      setSelectedIds([...hits]);
     };
+
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (active) {
+        setMarquee(null);
+      } else {
+        clearSelection();
+      }
     };
+
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
   };
@@ -393,18 +465,96 @@ export const FreeformCanvas: React.FC = () => {
     <div
       ref={containerRef}
       onWheel={handleWheel}
-      onPointerDown={startPan}
-      className="canvas-dot-bg relative flex-1 overflow-hidden select-none cursor-grab active:cursor-grabbing"
+      onPointerDown={startBackgroundPointer}
+      className={`canvas-dot-bg relative flex-1 overflow-hidden select-none ${
+        canvasTool === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+      }`}
       style={{
         backgroundSize: `${24 * viewport.scale}px ${24 * viewport.scale}px`,
         backgroundPosition: `${viewport.x}px ${viewport.y}px`,
       }}
     >
+      {/* Marquee Selection Rectangle on Freeform Canvas */}
+      {marquee && (
+        <div
+          className="pointer-events-none absolute z-40 rounded-[3px] border border-[#0A84FF]/90 bg-[#0A84FF]/15"
+          style={{
+            left: `${marquee.left}px`,
+            top: `${marquee.top}px`,
+            width: `${marquee.width}px`,
+            height: `${marquee.height}px`,
+          }}
+        />
+      )}
+
+      {/* Multi-selection Action Pill above dock when 2+ cards box-selected */}
+      {selectedIds.length >= 2 && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute bottom-16 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1F2127]/95 px-2.5 py-1.5 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+        >
+          <span className="px-2 text-[11.5px] text-[#9CA3AF] tabular-nums">
+            已选 {selectedIds.length} 项
+          </span>
+          <button
+            type="button"
+            onClick={() => void mergeSelectedIntoGroup()}
+            className="flex items-center gap-1 rounded-full bg-[#0A84FF] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#0071E3]"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>制作组图</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTagModalTarget({ type: 'assets', assetIds: selectedIds })}
+            className="flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1 text-[11.5px] text-[#E5E7EB] hover:bg-white/[0.16]"
+          >
+            <Tag className="h-3.5 w-3.5" />
+            <span>批量打标签</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearSelection}
+            className="rounded-full p-1 text-[#8E939F] hover:bg-white/[0.08] hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Minimal Translucent Bottom Control Pill */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
         className="absolute bottom-5 left-1/2 z-30 flex h-[34px] -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/[0.09] bg-[#1E2025]/90 px-2 text-[11.5px] text-[#C9CDD6] shadow-2xl backdrop-blur-xl"
       >
+        <button
+          type="button"
+          onClick={() => setCanvasTool('select')}
+          title="框选模式（左键拖拽框选多图）"
+          className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] ${
+            canvasTool === 'select'
+              ? 'bg-white/[0.14] text-white font-medium'
+              : 'text-[#8E939F] hover:text-white'
+          }`}
+        >
+          <BoxSelect className="h-3.5 w-3.5" />
+          <span>框选</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setCanvasTool('pan')}
+          title="抓手平移模式（或按住 Option 拖动）"
+          className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] ${
+            canvasTool === 'pan'
+              ? 'bg-white/[0.14] text-white font-medium'
+              : 'text-[#8E939F] hover:text-white'
+          }`}
+        >
+          <Hand className="h-3.5 w-3.5" />
+          <span>平移</span>
+        </button>
+
+        <div className="mx-1 h-3.5 w-px bg-white/[0.1]" />
         <button
           type="button"
           onClick={() =>
@@ -492,6 +642,7 @@ export const FreeformCanvas: React.FC = () => {
             return (
               <div
                 key={asset.id}
+                data-canvas-asset-id={asset.id}
                 onPointerDown={(e) => startDragNode(asset, e)}
                 style={{
                   transform: `translate3d(${node.x}px, ${node.y}px, 0)`,
@@ -611,6 +762,7 @@ export const FreeformCanvas: React.FC = () => {
           return (
             <div
               key={asset.id}
+              data-canvas-asset-id={asset.id}
               onPointerDown={(e) => startDragNode(asset, e)}
               onDoubleClick={(e) => {
                 e.stopPropagation();

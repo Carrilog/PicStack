@@ -8,6 +8,7 @@ import { createDatabase } from './db.js';
 import { createMediaStorage } from './utils/media.js';
 import { downloadRemoteImage } from './utils/downloader.js';
 import { getLanAddresses, generateQrDataUrl } from './utils/network.js';
+import { createAgentRouter } from './routes/agent.js';
 
 function parseTagList(raw) {
   if (!raw) return [];
@@ -117,18 +118,50 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
   );
 
   // ==========================================
-  // Health & LAN Mobile Sync Endpoints
+  // Health, Desktop Context & LAN Mobile Sync
   // ==========================================
   app.get('/api/v1/health', (req, res) => {
     res.json({
       ok: true,
       app: 'PicStack',
-      version: '1.0.0',
+      version: '1.1.0',
+      schemaVersion: store.schemaVersion,
       libraryName: store.getSetting('library_name', 'PicStack 叠图库'),
+      activeFolderId: store.getSetting('active_folder_id', '') || null,
       syncVersion: store.getSyncVersion(),
       stats: store.getStats(),
+      agentSchemaUrl: '/api/v1/agent/schema',
     });
   });
+
+  app.get('/api/v1/context', (req, res) => {
+    res.json({
+      ok: true,
+      activeFolderId: store.getSetting('active_folder_id', '') || null,
+      lastExtensionFolderId: store.getSetting('last_extension_folder_id', '') || null,
+    });
+  });
+
+  app.put('/api/v1/context', (req, res) => {
+    const { activeFolderId, lastExtensionFolderId } = req.body || {};
+    if (activeFolderId !== undefined) {
+      store.setSetting('active_folder_id', activeFolderId || '');
+    }
+    if (lastExtensionFolderId !== undefined) {
+      store.setSetting('last_extension_folder_id', lastExtensionFolderId || '');
+    }
+    res.json({
+      ok: true,
+      activeFolderId: store.getSetting('active_folder_id', '') || null,
+      lastExtensionFolderId: store.getSetting('last_extension_folder_id', '') || null,
+    });
+  });
+
+  // Mount Agent Integration API (/api/v1/agent/*)
+  app.use(
+    '/api/v1/agent',
+    createAgentRouter({ store, media, broadcastUpdate, dataDir })
+  );
 
   app.get('/api/v1/sync/info', async (req, res) => {
     try {
@@ -437,6 +470,10 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
       }
 
       let resolvedFolderId = folderId || null;
+      const folderExplicitlyProvided = Object.prototype.hasOwnProperty.call(
+        req.body || {},
+        'folderId'
+      );
       if (!resolvedFolderId && folderName) {
         const existing = db
           .prepare('SELECT id FROM folders WHERE name = ? COLLATE NOCASE')
@@ -445,11 +482,14 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
           resolvedFolderId = existing.id;
         }
       }
-      if (!resolvedFolderId && sourceType === 'xiaohongshu') {
+      if (!resolvedFolderId && !folderExplicitlyProvided && sourceType === 'xiaohongshu') {
         const xhsFolder = db
           .prepare("SELECT id FROM folders WHERE id = 'fld_xhs' OR name = '小红书收藏'")
           .get();
         if (xhsFolder) resolvedFolderId = xhsFolder.id;
+      }
+      if (resolvedFolderId) {
+        store.setSetting('last_extension_folder_id', resolvedFolderId);
       }
 
       const normalizedItems = images.map((item) =>
@@ -619,6 +659,86 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
 
     const updated = store.getAssetById(req.params.id);
     broadcastUpdate('asset-updated', { assetId: req.params.id });
+    res.json({ ok: true, asset: updated });
+  });
+
+  // Update an individual image inside a group (per-image tags, caption, aiDescription)
+  app.patch('/api/v1/images/:imageId', (req, res) => {
+    const found = store.getMediaItemById(req.params.imageId);
+    if (!found) return res.status(404).json({ ok: false, error: 'Image not found' });
+
+    const body = req.body || {};
+    const fields = [];
+    const params = [];
+
+    if (body.caption !== undefined) {
+      fields.push('caption = ?');
+      params.push(String(body.caption));
+    }
+    if (body.aiDescription !== undefined) {
+      fields.push('ai_description = ?');
+      params.push(String(body.aiDescription));
+    }
+
+    if (fields.length > 0) {
+      params.push(found.image.id);
+      db.prepare(`UPDATE media_items SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+    }
+
+    if (body.tags !== undefined) {
+      store.setMediaTags(found.image.id, parseTagList(body.tags));
+    } else {
+      if (body.addTags) store.addMediaTags(found.image.id, parseTagList(body.addTags));
+      if (body.removeTags) store.removeMediaTags(found.image.id, parseTagList(body.removeTags));
+    }
+
+    db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(
+      Date.now(),
+      found.asset.id
+    );
+
+    const updated = store.getMediaItemById(found.image.id);
+    broadcastUpdate('image-updated', {
+      assetId: found.asset.id,
+      imageId: found.image.id,
+    });
+    res.json({ ok: true, image: updated.image, asset: updated.asset });
+  });
+
+  // Batch add/remove tags on a stacked group AND/OR its member photos
+  app.post('/api/v1/assets/:id/tags/batch', (req, res) => {
+    const asset = store.getAssetById(req.params.id);
+    if (!asset) return res.status(404).json({ ok: false, error: 'Asset not found' });
+
+    const {
+      addTags = [],
+      removeTags = [],
+      target = 'both', // 'asset' | 'images' | 'both'
+      imageIds = null, // optional subset of image IDs inside the group
+    } = req.body || {};
+
+    const toAdd = parseTagList(addTags);
+    const toRemove = parseTagList(removeTags);
+
+    if (target === 'asset' || target === 'both') {
+      if (toAdd.length > 0) store.addAssetTags(asset.id, toAdd);
+      if (toRemove.length > 0) store.removeAssetTags(asset.id, toRemove);
+    }
+
+    if (target === 'images' || target === 'both') {
+      const targetImages =
+        Array.isArray(imageIds) && imageIds.length > 0
+          ? asset.images.filter((i) => imageIds.includes(i.id))
+          : asset.images;
+      for (const img of targetImages) {
+        if (toAdd.length > 0) store.addMediaTags(img.id, toAdd);
+        if (toRemove.length > 0) store.removeMediaTags(img.id, toRemove);
+      }
+    }
+
+    db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?').run(Date.now(), asset.id);
+    const updated = store.getAssetById(asset.id);
+    broadcastUpdate('group-tags-batch', { assetId: asset.id });
     res.json({ ok: true, asset: updated });
   });
 
@@ -926,7 +1046,14 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
 
   // Batch operations on multiple selected assets
   app.post('/api/v1/assets/batch', (req, res) => {
-    const { assetIds = [], action, folderId, tags, rating } = req.body || {};
+    const {
+      assetIds = [],
+      action,
+      folderId,
+      tags,
+      rating,
+      applyToImages = false,
+    } = req.body || {};
     if (!Array.isArray(assetIds) || assetIds.length === 0) {
       return res.status(400).json({ ok: false, error: 'assetIds required' });
     }
@@ -937,11 +1064,29 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
       const stmt = db.prepare('UPDATE assets SET folder_id = ?, updated_at = ? WHERE id = ?');
       for (const id of assetIds) stmt.run(fid, now, id);
     } else if (action === 'add_tags') {
-      const ensured = store.ensureTagsByNames(parseTagList(tags));
-      const link = db.prepare('INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)');
+      const tagList = parseTagList(tags);
       const touch = db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?');
+      const mediaStmt = db.prepare('SELECT id FROM media_items WHERE asset_id = ?');
       for (const id of assetIds) {
-        for (const t of ensured) link.run(id, t.id);
+        store.addAssetTags(id, tagList);
+        if (applyToImages) {
+          for (const m of mediaStmt.all(id)) {
+            store.addMediaTags(m.id, tagList);
+          }
+        }
+        touch.run(now, id);
+      }
+    } else if (action === 'remove_tags') {
+      const tagList = parseTagList(tags);
+      const touch = db.prepare('UPDATE assets SET updated_at = ? WHERE id = ?');
+      const mediaStmt = db.prepare('SELECT id FROM media_items WHERE asset_id = ?');
+      for (const id of assetIds) {
+        store.removeAssetTags(id, tagList);
+        if (applyToImages) {
+          for (const m of mediaStmt.all(id)) {
+            store.removeMediaTags(m.id, tagList);
+          }
+        }
         touch.run(now, id);
       }
     } else if (action === 'set_rating') {
@@ -1024,7 +1169,12 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
   // Folders CRUD
   // ==========================================
   app.get('/api/v1/folders', (req, res) => {
-    res.json({ ok: true, folders: store.listFolders() });
+    res.json({
+      ok: true,
+      folders: store.listFolders(),
+      activeFolderId: store.getSetting('active_folder_id', '') || null,
+      lastExtensionFolderId: store.getSetting('last_extension_folder_id', '') || null,
+    });
   });
 
   app.post('/api/v1/folders', (req, res) => {
@@ -1195,6 +1345,15 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
     );
     for (const row of linked) {
       linkStmt.run(row.asset_id, targetTagId);
+    }
+    const linkedMedia = db
+      .prepare('SELECT media_item_id FROM media_tags WHERE tag_id = ?')
+      .all(sourceTagId);
+    const mediaLinkStmt = db.prepare(
+      'INSERT OR IGNORE INTO media_tags (media_item_id, tag_id) VALUES (?, ?)'
+    );
+    for (const row of linkedMedia) {
+      mediaLinkStmt.run(row.media_item_id, targetTagId);
     }
     db.prepare('DELETE FROM tags WHERE id = ?').run(sourceTagId);
 

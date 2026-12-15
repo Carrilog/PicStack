@@ -111,6 +111,44 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
+  updateImage: (
+    imageId: string,
+    patch: {
+      caption?: string;
+      tags?: string[];
+      addTags?: string[];
+      removeTags?: string[];
+      aiDescription?: string;
+    }
+  ) =>
+    request<{ ok: boolean; image: AssetItem['images'][number]; asset: AssetItem }>(
+      `/api/v1/images/${imageId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  batchTagGroup: (
+    assetId: string,
+    payload: {
+      addTags?: string[];
+      removeTags?: string[];
+      target?: 'asset' | 'images' | 'both';
+      imageIds?: string[];
+    }
+  ) =>
+    request<{ ok: boolean; asset: AssetItem }>(`/api/v1/assets/${assetId}/tags/batch`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  setDesktopContext: (payload: { activeFolderId?: string | null }) =>
+    request<{ ok: boolean }>('/api/v1/context', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
   appendImagesToAsset: (id: string, formData: FormData) =>
     request<{ ok: boolean; asset: AssetItem }>(`/api/v1/assets/${id}/images`, {
       method: 'POST',
@@ -155,6 +193,7 @@ export const api = {
     folderId?: string | null;
     tags?: string[];
     rating?: number;
+    applyToImages?: boolean;
   }) =>
     request<{ ok: boolean; stats: LibraryStats }>('/api/v1/assets/batch', {
       method: 'POST',

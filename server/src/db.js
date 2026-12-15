@@ -4,6 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nanoid } from 'nanoid';
 
+const CURRENT_SCHEMA_VERSION = 2;
+
 const TAG_PALETTE = [
   '#5E8BFF', '#A875FF', '#F472B6', '#FB7185',
   '#FB923C', '#FBBF24', '#34D399', '#2DD4BF',
@@ -37,15 +39,48 @@ function colorDistance(hexA, hexB) {
   return Math.sqrt(dr * dr + dg * dg + db * db);
 }
 
+function parseJsonSafe(raw, fallback) {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function ensureColumn(db, table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 export function createDatabase(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   const dbPath = path.join(dataDir, 'picstack.db');
+  const dbExisted = fs.existsSync(dbPath);
   const db = new DatabaseSync(dbPath);
 
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+  `);
 
+  // Check schema version before migrating an existing user database; create safety backup on upgrade!
+  const currentVersion = Number(db.prepare('PRAGMA user_version').get()?.user_version || 0);
+  if (dbExisted && currentVersion < CURRENT_SCHEMA_VERSION) {
+    try {
+      const backupPath = path.join(
+        dataDir,
+        `picstack.db.v${currentVersion}-${Date.now()}.bak`
+      );
+      fs.copyFileSync(dbPath, backupPath);
+    } catch {
+      // Non-fatal if backup cannot be written
+    }
+  }
+
+  db.exec(`
     CREATE TABLE IF NOT EXISTS folders (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -70,6 +105,9 @@ export function createDatabase(dataDir) {
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL DEFAULT '',
       description TEXT NOT NULL DEFAULT '',
+      ai_description TEXT NOT NULL DEFAULT '',
+      ai_metadata TEXT NOT NULL DEFAULT '{}',
+      ai_analyzed_at INTEGER,
       is_group INTEGER NOT NULL DEFAULT 0,
       cover_image_id TEXT,
       folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
@@ -98,6 +136,9 @@ export function createDatabase(dataDir) {
       file_size INTEGER NOT NULL DEFAULT 0,
       colors TEXT NOT NULL DEFAULT '[]',
       caption TEXT NOT NULL DEFAULT '',
+      ai_description TEXT NOT NULL DEFAULT '',
+      ai_metadata TEXT NOT NULL DEFAULT '{}',
+      ai_analyzed_at INTEGER,
       source_url TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
@@ -107,6 +148,12 @@ export function createDatabase(dataDir) {
       asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
       tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
       PRIMARY KEY (asset_id, tag_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS media_tags (
+      media_item_id TEXT NOT NULL REFERENCES media_items(id) ON DELETE CASCADE,
+      tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+      PRIMARY KEY (media_item_id, tag_id)
     );
 
     CREATE TABLE IF NOT EXISTS canvas_layouts (
@@ -126,12 +173,24 @@ export function createDatabase(dataDir) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+  `);
 
+  // Safe idempotent column migrations for databases upgraded from v1.0.0
+  ensureColumn(db, 'assets', 'ai_description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'assets', 'ai_metadata', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'assets', 'ai_analyzed_at', 'INTEGER');
+  ensureColumn(db, 'media_items', 'ai_description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'media_items', 'ai_metadata', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'media_items', 'ai_analyzed_at', 'INTEGER');
+
+  db.exec(`
     CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder_id);
     CREATE INDEX IF NOT EXISTS idx_assets_trashed ON assets(is_trashed);
     CREATE INDEX IF NOT EXISTS idx_assets_updated ON assets(updated_at);
     CREATE INDEX IF NOT EXISTS idx_media_asset ON media_items(asset_id, sort_order);
     CREATE INDEX IF NOT EXISTS idx_asset_tags_tag ON asset_tags(tag_id);
+    CREATE INDEX IF NOT EXISTS idx_media_tags_tag ON media_tags(tag_id);
+    PRAGMA user_version = ${CURRENT_SCHEMA_VERSION};
   `);
 
   function getSetting(key, fallback = null) {
@@ -145,7 +204,6 @@ export function createDatabase(dataDir) {
     ).run(key, String(value));
   }
 
-  // Initialize default settings & starter folders once
   if (!getSetting('sync_token')) {
     setSetting('sync_token', crypto.randomBytes(16).toString('hex'));
   }
@@ -181,12 +239,8 @@ export function createDatabase(dataDir) {
   }
 
   function parseJsonArray(raw) {
-    try {
-      const parsed = JSON.parse(raw || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    const parsed = parseJsonSafe(raw || '[]', []);
+    return Array.isArray(parsed) ? parsed : [];
   }
 
   function hydrateAssets(assetRows) {
@@ -199,6 +253,31 @@ export function createDatabase(dataDir) {
         `SELECT * FROM media_items WHERE asset_id IN (${placeholders}) ORDER BY sort_order ASC, created_at ASC`
       )
       .all(...ids);
+
+    const mediaIds = mediaRows.map((m) => m.id);
+    const mediaTagMap = new Map();
+    if (mediaIds.length > 0) {
+      const mPlaceholders = mediaIds.map(() => '?').join(',');
+      const mTagRows = db
+        .prepare(
+          `SELECT mt.media_item_id, t.id, t.name, t.color, t.group_name
+           FROM media_tags mt
+           JOIN tags t ON t.id = mt.tag_id
+           WHERE mt.media_item_id IN (${mPlaceholders})
+           ORDER BY t.name ASC`
+        )
+        .all(...mediaIds);
+      for (const t of mTagRows) {
+        const list = mediaTagMap.get(t.media_item_id) || [];
+        list.push({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          groupName: t.group_name,
+        });
+        mediaTagMap.set(t.media_item_id, list);
+      }
+    }
 
     const tagRows = db
       .prepare(
@@ -228,6 +307,10 @@ export function createDatabase(dataDir) {
         fileSize: m.file_size,
         colors: parseJsonArray(m.colors),
         caption: m.caption,
+        aiDescription: m.ai_description || '',
+        aiMetadata: parseJsonSafe(m.ai_metadata || '{}', {}),
+        aiAnalyzedAt: m.ai_analyzed_at || null,
+        tags: mediaTagMap.get(m.id) || [],
         sourceUrl: m.source_url,
         sortOrder: m.sort_order,
         createdAt: m.created_at,
@@ -256,6 +339,9 @@ export function createDatabase(dataDir) {
         id: a.id,
         title: a.title,
         description: a.description,
+        aiDescription: a.ai_description || '',
+        aiMetadata: parseJsonSafe(a.ai_metadata || '{}', {}),
+        aiAnalyzedAt: a.ai_analyzed_at || null,
         isGroup: Boolean(a.is_group) || images.length > 1,
         coverImageId: cover ? cover.id : null,
         coverImage: cover,
@@ -282,6 +368,14 @@ export function createDatabase(dataDir) {
     const row = db.prepare('SELECT * FROM assets WHERE id = ?').get(id);
     if (!row) return null;
     return hydrateAssets([row])[0];
+  }
+
+  function getMediaItemById(mediaId) {
+    const m = db.prepare('SELECT * FROM media_items WHERE id = ?').get(mediaId);
+    if (!m) return null;
+    const asset = getAssetById(m.asset_id);
+    const hydrated = asset?.images.find((i) => i.id === mediaId) || null;
+    return hydrated ? { image: hydrated, asset } : null;
   }
 
   function ensureTagsByNames(names) {
@@ -326,6 +420,69 @@ export function createDatabase(dataDir) {
       for (const t of tags) {
         insertLink.run(assetId, t.id);
       }
+    }
+  }
+
+  function addAssetTags(assetId, tagNames) {
+    const tags = ensureTagsByNames(tagNames);
+    const insertLink = db.prepare(
+      'INSERT OR IGNORE INTO asset_tags (asset_id, tag_id) VALUES (?, ?)'
+    );
+    for (const t of tags) insertLink.run(assetId, t.id);
+    return tags;
+  }
+
+  function removeAssetTags(assetId, tagNames) {
+    const clean = (tagNames || [])
+      .map((n) => String(n || '').trim().replace(/^#+/, ''))
+      .filter(Boolean);
+    if (clean.length === 0) return;
+    const findTag = db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE');
+    const delLink = db.prepare('DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = ?');
+    for (const name of clean) {
+      const t = findTag.get(name);
+      if (t) delLink.run(assetId, t.id);
+    }
+  }
+
+  function setMediaTags(mediaItemId, tagNamesOrIds, { byId = false } = {}) {
+    db.prepare('DELETE FROM media_tags WHERE media_item_id = ?').run(mediaItemId);
+    const insertLink = db.prepare(
+      'INSERT OR IGNORE INTO media_tags (media_item_id, tag_id) VALUES (?, ?)'
+    );
+    if (byId) {
+      for (const tagId of tagNamesOrIds || []) {
+        insertLink.run(mediaItemId, tagId);
+      }
+    } else {
+      const tags = ensureTagsByNames(tagNamesOrIds);
+      for (const t of tags) {
+        insertLink.run(mediaItemId, t.id);
+      }
+    }
+  }
+
+  function addMediaTags(mediaItemId, tagNames) {
+    const tags = ensureTagsByNames(tagNames);
+    const insertLink = db.prepare(
+      'INSERT OR IGNORE INTO media_tags (media_item_id, tag_id) VALUES (?, ?)'
+    );
+    for (const t of tags) insertLink.run(mediaItemId, t.id);
+    return tags;
+  }
+
+  function removeMediaTags(mediaItemId, tagNames) {
+    const clean = (tagNames || [])
+      .map((n) => String(n || '').trim().replace(/^#+/, ''))
+      .filter(Boolean);
+    if (clean.length === 0) return;
+    const findTag = db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE');
+    const delLink = db.prepare(
+      'DELETE FROM media_tags WHERE media_item_id = ? AND tag_id = ?'
+    );
+    for (const name of clean) {
+      const t = findTag.get(name);
+      if (t) delLink.run(mediaItemId, t.id);
     }
   }
 
@@ -375,9 +532,13 @@ export function createDatabase(dataDir) {
     }
 
     if (view === 'groups' || type === 'group') {
-      clauses.push('(a.is_group = 1 OR (SELECT COUNT(*) FROM media_items mi WHERE mi.asset_id = a.id) > 1)');
+      clauses.push(
+        '(a.is_group = 1 OR (SELECT COUNT(*) FROM media_items mi WHERE mi.asset_id = a.id) > 1)'
+      );
     } else if (type === 'single') {
-      clauses.push('(a.is_group = 0 AND (SELECT COUNT(*) FROM media_items mi WHERE mi.asset_id = a.id) <= 1)');
+      clauses.push(
+        '(a.is_group = 0 AND (SELECT COUNT(*) FROM media_items mi WHERE mi.asset_id = a.id) <= 1)'
+      );
     }
 
     if (view === 'uncategorized') {
@@ -385,7 +546,14 @@ export function createDatabase(dataDir) {
     }
 
     if (view === 'untagged') {
-      clauses.push('NOT EXISTS (SELECT 1 FROM asset_tags at2 WHERE at2.asset_id = a.id)');
+      clauses.push(`(
+        NOT EXISTS (SELECT 1 FROM asset_tags at2 WHERE at2.asset_id = a.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM media_items miu
+          JOIN media_tags mtu ON mtu.media_item_id = miu.id
+          WHERE miu.asset_id = a.id
+        )
+      )`);
     }
 
     if (folderId) {
@@ -396,8 +564,15 @@ export function createDatabase(dataDir) {
 
     if (tagIds && tagIds.length > 0) {
       for (const tid of tagIds) {
-        clauses.push('EXISTS (SELECT 1 FROM asset_tags atf WHERE atf.asset_id = a.id AND atf.tag_id = ?)');
-        params.push(tid);
+        clauses.push(`(
+          EXISTS (SELECT 1 FROM asset_tags atf WHERE atf.asset_id = a.id AND atf.tag_id = ?)
+          OR EXISTS (
+            SELECT 1 FROM media_items mif
+            JOIN media_tags mtf ON mtf.media_item_id = mif.id
+            WHERE mif.asset_id = a.id AND mtf.tag_id = ?
+          )
+        )`);
+        params.push(tid, tid);
       }
     }
 
@@ -418,6 +593,7 @@ export function createDatabase(dataDir) {
       clauses.push(`(
         a.title LIKE ? OR
         a.description LIKE ? OR
+        a.ai_description LIKE ? OR
         a.author LIKE ? OR
         a.source_url LIKE ? OR
         EXISTS (
@@ -427,10 +603,17 @@ export function createDatabase(dataDir) {
         ) OR
         EXISTS (
           SELECT 1 FROM media_items mis
-          WHERE mis.asset_id = a.id AND (mis.original_name LIKE ? OR mis.caption LIKE ?)
+          LEFT JOIN media_tags mts ON mts.media_item_id = mis.id
+          LEFT JOIN tags tms ON tms.id = mts.tag_id
+          WHERE mis.asset_id = a.id AND (
+            mis.original_name LIKE ? OR
+            mis.caption LIKE ? OR
+            mis.ai_description LIKE ? OR
+            tms.name LIKE ?
+          )
         )
       )`);
-      params.push(like, like, like, like, like, like, like);
+      params.push(like, like, like, like, like, like, like, like, like, like);
     }
 
     const dir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
@@ -488,7 +671,14 @@ export function createDatabase(dataDir) {
         SUM(CASE WHEN is_trashed = 0 THEN 1 ELSE 0 END) as all_count,
         SUM(CASE WHEN is_trashed = 0 AND (is_group = 1 OR (SELECT COUNT(*) FROM media_items mi WHERE mi.asset_id = assets.id) > 1) THEN 1 ELSE 0 END) as group_count,
         SUM(CASE WHEN is_trashed = 0 AND folder_id IS NULL THEN 1 ELSE 0 END) as uncategorized_count,
-        SUM(CASE WHEN is_trashed = 0 AND NOT EXISTS (SELECT 1 FROM asset_tags at WHERE at.asset_id = assets.id) THEN 1 ELSE 0 END) as untagged_count,
+        SUM(CASE WHEN is_trashed = 0
+          AND NOT EXISTS (SELECT 1 FROM asset_tags at WHERE at.asset_id = assets.id)
+          AND NOT EXISTS (
+            SELECT 1 FROM media_items miu
+            JOIN media_tags mtu ON mtu.media_item_id = miu.id
+            WHERE miu.asset_id = assets.id
+          )
+          THEN 1 ELSE 0 END) as untagged_count,
         SUM(CASE WHEN is_trashed = 1 THEN 1 ELSE 0 END) as trash_count
       FROM assets
     `).get();
@@ -542,13 +732,24 @@ export function createDatabase(dataDir) {
   }
 
   function listTags() {
+    // Count distinct non-trashed assets tagged either on the asset or on any member photo
     const rows = db
       .prepare(`
-        SELECT t.*, COUNT(a.id) as usage_count
+        SELECT t.*, (
+          SELECT COUNT(DISTINCT a_id) FROM (
+            SELECT at.asset_id as a_id
+            FROM asset_tags at
+            JOIN assets a1 ON a1.id = at.asset_id AND a1.is_trashed = 0
+            WHERE at.tag_id = t.id
+            UNION
+            SELECT mi.asset_id as a_id
+            FROM media_tags mt
+            JOIN media_items mi ON mi.id = mt.media_item_id
+            JOIN assets a2 ON a2.id = mi.asset_id AND a2.is_trashed = 0
+            WHERE mt.tag_id = t.id
+          )
+        ) as usage_count
         FROM tags t
-        LEFT JOIN asset_tags at ON at.tag_id = t.id
-        LEFT JOIN assets a ON a.id = at.asset_id AND a.is_trashed = 0
-        GROUP BY t.id
         ORDER BY usage_count DESC, t.name COLLATE NOCASE ASC
       `)
       .all();
@@ -564,7 +765,9 @@ export function createDatabase(dataDir) {
 
   function refreshAssetMeta(assetId) {
     const images = db
-      .prepare('SELECT id, colors FROM media_items WHERE asset_id = ? ORDER BY sort_order ASC, created_at ASC')
+      .prepare(
+        'SELECT id, colors FROM media_items WHERE asset_id = ? ORDER BY sort_order ASC, created_at ASC'
+      )
       .all(assetId);
     const asset = db.prepare('SELECT cover_image_id FROM assets WHERE id = ?').get(assetId);
     if (!asset) return;
@@ -591,14 +794,21 @@ export function createDatabase(dataDir) {
   return {
     db,
     dbPath,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
     getSetting,
     setSetting,
     bumpSyncVersion,
     getSyncVersion,
     hydrateAssets,
     getAssetById,
+    getMediaItemById,
     ensureTagsByNames,
     setAssetTags,
+    addAssetTags,
+    removeAssetTags,
+    setMediaTags,
+    addMediaTags,
+    removeMediaTags,
     listAssets,
     getStats,
     listFolders,

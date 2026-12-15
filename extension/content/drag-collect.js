@@ -1,8 +1,5 @@
 /**
- * PicStack Eagle-Style Drag-to-Collect & Stack Basket
- * Drag any image on any webpage -> floating dock slides up at bottom of screen:
- *   1) Drop on Left Zone: Save immediately as single image
- *   2) Drop on Right Zone: Add to temporary Stack Basket, then save all collected images as ONE stacked group!
+ * PicStack Eagle-Style Drag-to-Collect & Stack Basket (with live Folder Picker!)
  */
 (() => {
   if (window.__PICSTACK_DRAG_READY__) return;
@@ -10,7 +7,32 @@
 
   let draggedUrl = '';
   let dockHost = null;
+  let folderSelectEl = null;
   let basket = [];
+
+  async function refreshDockFolders() {
+    if (!folderSelectEl) return;
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'PICSTACK_GET_META' });
+      if (!res?.ok) return;
+      const prev = folderSelectEl.value;
+      folderSelectEl.innerHTML = '<option value="">未分类</option>';
+      (res.folders || []).forEach((f) => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent = f.displayLabel || f.name;
+        folderSelectEl.appendChild(opt);
+      });
+      folderSelectEl.value =
+        prev ||
+        res.activeFolderId ||
+        res.lastExtensionFolderId ||
+        res.config?.defaultFolderId ||
+        '';
+    } catch {
+      // ignore
+    }
+  }
 
   function ensureDock() {
     if (dockHost) return dockHost;
@@ -31,33 +53,44 @@
         .dock {
           display: flex;
           align-items: center;
-          gap: 10px;
-          padding: 10px 14px;
-          border-radius: 16px;
-          background: rgba(24, 26, 32, 0.94);
-          border: 1px solid rgba(255,255,255,0.14);
-          box-shadow: 0 18px 50px rgba(0,0,0,0.6);
-          backdrop-filter: blur(14px);
+          gap: 8px;
+          padding: 9px 12px;
+          border-radius: 14px;
+          background: rgba(24, 26, 31, 0.96);
+          border: 1px solid rgba(255,255,255,0.13);
+          box-shadow: 0 18px 50px rgba(0,0,0,0.62);
+          backdrop-filter: blur(16px);
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
           color: #fff;
         }
+        .folder-select {
+          height: 36px;
+          max-width: 145px;
+          border-radius: 9px;
+          border: 1px solid rgba(255,255,255,0.12);
+          background: #141518;
+          color: #E5E7EB;
+          padding: 0 8px;
+          font-size: 11.5px;
+          outline: none;
+        }
         .zone {
-          padding: 12px 18px;
-          border-radius: 11px;
-          border: 1.5px dashed rgba(255,255,255,0.22);
+          padding: 10px 15px;
+          border-radius: 10px;
+          border: 1.5px dashed rgba(255,255,255,0.2);
           font-size: 12px;
-          font-weight: 600;
+          font-weight: 500;
           transition: all 0.15s ease;
           white-space: nowrap;
         }
         .zone.over {
-          border-color: #60A5FA;
-          background: rgba(59,130,246,0.25);
+          border-color: #0A84FF;
+          background: rgba(10,132,255,0.24);
           transform: scale(1.03);
         }
         .btn {
           border: none;
-          background: #3B82F6;
+          background: #0A84FF;
           color: #fff;
           padding: 8px 12px;
           border-radius: 9px;
@@ -71,13 +104,17 @@
         }
       </style>
       <div class="dock">
-        <div class="zone" id="singleZone">拖放至此 · 存为单图</div>
-        <div class="zone" id="basketZone">拖放加入 · 组图篮 (<span id="basketCount">0</span>)</div>
+        <select class="folder-select" id="folderSelect" title="选择保存目标文件夹">
+          <option value="">未分类</option>
+        </select>
+        <div class="zone" id="singleZone">拖放 · 存为单图</div>
+        <div class="zone" id="basketZone">拖放 · 加入组图篮 (<span id="basketCount">0</span>)</div>
         <button class="btn" id="saveBasketBtn" style="display:none">存为叠图组图</button>
         <button class="btn ghost" id="clearBasketBtn" style="display:none">清空</button>
       </div>
     `;
 
+    folderSelectEl = shadow.getElementById('folderSelect');
     const singleZone = shadow.getElementById('singleZone');
     const basketZone = shadow.getElementById('basketZone');
     const basketCount = shadow.getElementById('basketCount');
@@ -120,6 +157,7 @@
         payload: {
           mode: 'single',
           title: document.title || '网页图片',
+          folderId: folderSelectEl.value || null,
           sourceUrl: location.href,
           sourceType: 'web',
           referer: location.href,
@@ -142,6 +180,7 @@
         payload: {
           mode: items.length > 1 ? 'group' : 'single',
           title: `${(document.title || '网页组图').slice(0, 32)} (${items.length}P)`,
+          folderId: folderSelectEl.value || null,
           sourceUrl: location.href,
           sourceType: 'web',
           referer: location.href,
@@ -169,6 +208,7 @@
       draggedUrl = url;
       const dock = ensureDock();
       dock.style.display = 'block';
+      void refreshDockFolders();
     }
   });
 

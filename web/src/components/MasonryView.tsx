@@ -8,6 +8,8 @@ import {
   Split,
   Maximize2,
   Sparkles,
+  Tag,
+  X,
 } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { api } from '../api/client';
@@ -20,6 +22,13 @@ interface ContextMenuState {
   asset: AssetItem;
 }
 
+interface MarqueeRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 export const MasonryView: React.FC = () => {
   const {
     assets,
@@ -29,6 +38,7 @@ export const MasonryView: React.FC = () => {
     selectedIds,
     folders,
     selectOnly,
+    setSelectedIds,
     toggleSelect,
     selectRange,
     clearSelection,
@@ -38,6 +48,7 @@ export const MasonryView: React.FC = () => {
     dissolveAssetGroup,
     moveAssetsToFolder,
     setUploadModalFiles,
+    setTagModalTarget,
     refreshAll,
     notify,
   } = useLibraryStore();
@@ -46,6 +57,8 @@ export const MasonryView: React.FC = () => {
   const [containerWidth, setContainerWidth] = useState(960);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const justFinishedMarqueeRef = useRef(false);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -73,7 +86,6 @@ export const MasonryView: React.FC = () => {
     Math.floor((containerWidth - paddingX * 2 + gap) / (cardScale + gap))
   );
 
-  // Use natural left-aligned column cap when there are fewer items than columns so cards never blow up giant!
   const masonryColumns = useMemo(() => {
     const cols: AssetItem[][] = Array.from({ length: colCount }, () => []);
     const heights = new Array<number>(colCount).fill(0);
@@ -94,6 +106,78 @@ export const MasonryView: React.FC = () => {
     }
     return cols;
   }, [assets, colCount, cardScale]);
+
+  // Left-click hold + drag rubber-band marquee selection across central canvas!
+  const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    // Allow normal click / drag-to-stack when starting directly on a card's image or interactive control
+    if (target.closest('[data-card-interactive="true"]') || target.closest('button, a, input, select')) {
+      return;
+    }
+
+    const container = containerRef.current;
+    if (!container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const startX = e.clientX - containerRect.left + container.scrollLeft;
+    const startY = e.clientY - containerRect.top + container.scrollTop;
+    const additive = e.metaKey || e.ctrlKey || e.shiftKey;
+    const initialSelection = additive ? [...useLibraryStore.getState().selectedIds] : [];
+    let isBoxActive = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      const curX = ev.clientX - rect.left + container.scrollLeft;
+      const curY = ev.clientY - rect.top + container.scrollTop;
+      const dx = curX - startX;
+      const dy = curY - startY;
+
+      if (!isBoxActive && Math.hypot(dx, dy) < 5) return;
+      isBoxActive = true;
+
+      const left = Math.min(startX, curX);
+      const top = Math.min(startY, curY);
+      const width = Math.abs(dx);
+      const height = Math.abs(dy);
+      setMarquee({ left, top, width, height });
+
+      // Viewport-space intersection box for crisp real-time hit testing
+      const boxLeft = rect.left + left - container.scrollLeft;
+      const boxTop = rect.top + top - container.scrollTop;
+      const boxRight = boxLeft + width;
+      const boxBottom = boxTop + height;
+
+      const hitIds = new Set<string>(initialSelection);
+      const cardEls = container.querySelectorAll<HTMLElement>('[data-asset-id]');
+      cardEls.forEach((el) => {
+        const cr = el.getBoundingClientRect();
+        const intersects =
+          cr.right >= boxLeft &&
+          cr.left <= boxRight &&
+          cr.bottom >= boxTop &&
+          cr.top <= boxBottom;
+        const id = el.dataset.assetId;
+        if (intersects && id) hitIds.add(id);
+      });
+      setSelectedIds([...hitIds]);
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (isBoxActive) {
+        justFinishedMarqueeRef.current = true;
+        setMarquee(null);
+        setTimeout(() => {
+          justFinishedMarqueeRef.current = false;
+        }, 60);
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
 
   const handleCardSelect = (asset: AssetItem, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -166,7 +250,6 @@ export const MasonryView: React.FC = () => {
           isDraggingFiles ? 'bg-[#0A84FF]/[0.06]' : 'bg-[#141517]'
         }`}
       >
-        {/* Minimalist stacked prints wireframe mark */}
         <div className="relative mb-5 h-16 w-14">
           <div className="absolute inset-0 translate-x-[5px] translate-y-[2px] rotate-[6deg] rounded-[5px] border border-white/[0.1] bg-white/[0.02]" />
           <div className="absolute inset-0 -translate-x-[5px] translate-y-[2px] -rotate-[5deg] rounded-[5px] border border-white/[0.12] bg-white/[0.03]" />
@@ -208,14 +291,30 @@ export const MasonryView: React.FC = () => {
   return (
     <div
       ref={containerRef}
-      onClick={() => clearSelection()}
+      onPointerDown={handleContainerPointerDown}
+      onClick={() => {
+        if (!justFinishedMarqueeRef.current) clearSelection();
+      }}
       onDragOver={handleFileDragOver}
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setIsDraggingFiles(false);
       }}
       onDrop={handleFileDrop}
-      className="relative flex-1 overflow-y-auto bg-[#141517] px-7 py-6"
+      className="relative flex-1 overflow-y-auto bg-[#141517] px-7 py-6 select-none"
     >
+      {/* Marquee Selection Box (macOS Finder / Eagle rubber-band!) */}
+      {marquee && (
+        <div
+          className="pointer-events-none absolute z-40 rounded-[3px] border border-[#0A84FF]/90 bg-[#0A84FF]/15"
+          style={{
+            left: `${marquee.left}px`,
+            top: `${marquee.top}px`,
+            width: `${marquee.width}px`,
+            height: `${marquee.height}px`,
+          }}
+        />
+      )}
+
       {/* Trash Banner */}
       {activeView === 'trash' && (
         <div className="mb-5 flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#1C1D20] px-3.5 py-2 text-[12px] text-[#B4B8C2]">
@@ -258,20 +357,21 @@ export const MasonryView: React.FC = () => {
           }}
         >
           {assets.map((asset) => (
-            <StackCard
-              key={asset.id}
-              asset={asset}
-              uniformAspect
-              selected={selectedIds.includes(asset.id)}
-              onSelect={(e) => handleCardSelect(asset, e)}
-              onOpen={(idx) => openLightbox(asset.id, idx)}
-              onDropMerge={(src, dst) => void mergeTwoAssets(src, dst)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                if (!selectedIds.includes(asset.id)) selectOnly(asset.id);
-                setContextMenu({ x: e.clientX, y: e.clientY, asset });
-              }}
-            />
+            <div key={asset.id} data-asset-id={asset.id} data-card-interactive="true">
+              <StackCard
+                asset={asset}
+                uniformAspect
+                selected={selectedIds.includes(asset.id)}
+                onSelect={(e) => handleCardSelect(asset, e)}
+                onOpen={(idx) => openLightbox(asset.id, idx)}
+                onDropMerge={(src, dst) => void mergeTwoAssets(src, dst)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (!selectedIds.includes(asset.id)) selectOnly(asset.id);
+                  setContextMenu({ x: e.clientX, y: e.clientY, asset });
+                }}
+              />
+            </div>
           ))}
         </div>
       ) : (
@@ -283,22 +383,65 @@ export const MasonryView: React.FC = () => {
               style={{ gap: `${gap}px` }}
             >
               {col.map((asset) => (
-                <StackCard
-                  key={asset.id}
-                  asset={asset}
-                  selected={selectedIds.includes(asset.id)}
-                  onSelect={(e) => handleCardSelect(asset, e)}
-                  onOpen={(idx) => openLightbox(asset.id, idx)}
-                  onDropMerge={(src, dst) => void mergeTwoAssets(src, dst)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    if (!selectedIds.includes(asset.id)) selectOnly(asset.id);
-                    setContextMenu({ x: e.clientX, y: e.clientY, asset });
-                  }}
-                />
+                <div key={asset.id} data-asset-id={asset.id} data-card-interactive="true">
+                  <StackCard
+                    asset={asset}
+                    selected={selectedIds.includes(asset.id)}
+                    onSelect={(e) => handleCardSelect(asset, e)}
+                    onOpen={(idx) => openLightbox(asset.id, idx)}
+                    onDropMerge={(src, dst) => void mergeTwoAssets(src, dst)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (!selectedIds.includes(asset.id)) selectOnly(asset.id);
+                      setContextMenu({ x: e.clientX, y: e.clientY, asset });
+                    }}
+                  />
+                </div>
               ))}
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Floating Multi-Selection Batch Action Bar (appears after box-selecting 2+ photos!) */}
+      {selectedIds.length >= 2 && activeView !== 'trash' && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1F2127]/95 px-2.5 py-1.5 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+        >
+          <span className="px-2 text-[11.5px] font-medium text-[#9CA3AF] tabular-nums">
+            已选 {selectedIds.length} 项
+          </span>
+          <button
+            type="button"
+            onClick={() => void mergeSelectedIntoGroup()}
+            className="flex items-center gap-1.5 rounded-full bg-[#0A84FF] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#0071E3]"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>制作组图</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setTagModalTarget({
+                type: 'assets',
+                assetIds: selectedIds,
+              })
+            }
+            className="flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1 text-[11.5px] text-[#E5E7EB] hover:bg-white/[0.16]"
+          >
+            <Tag className="h-3.5 w-3.5" />
+            <span>批量打标签</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearSelection}
+            title="取消选择"
+            className="ml-0.5 rounded-full p-1 text-[#8E939F] hover:bg-white/[0.08] hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -306,11 +449,12 @@ export const MasonryView: React.FC = () => {
       {contextMenu && (
         <div
           onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
           style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 205),
-            top: Math.min(contextMenu.y, window.innerHeight - 250),
+            left: Math.min(contextMenu.x, window.innerWidth - 210),
+            top: Math.min(contextMenu.y, window.innerHeight - 300),
           }}
-          className="fixed z-50 w-48 rounded-lg border border-white/[0.11] bg-[#24262B]/96 p-1 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+          className="fixed z-50 w-52 rounded-lg border border-white/[0.11] bg-[#24262B]/96 p-1 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
         >
           <button
             type="button"
@@ -335,6 +479,27 @@ export const MasonryView: React.FC = () => {
             >
               <Layers className="h-3.5 w-3.5" />
               <span>合并所选 {selectedIds.length} 项为叠图</span>
+            </button>
+          )}
+
+          {activeView !== 'trash' && (
+            <button
+              type="button"
+              onClick={() => {
+                const ids = selectedIds.includes(contextMenu.asset.id)
+                  ? selectedIds
+                  : [contextMenu.asset.id];
+                setContextMenu(null);
+                setTagModalTarget({ type: 'assets', assetIds: ids });
+              }}
+              className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 hover:bg-white/[0.08]"
+            >
+              <Tag className="h-3.5 w-3.5 text-[#8E939F]" />
+              <span>
+                {selectedIds.length >= 2
+                  ? `批量添加标签 (${selectedIds.length} 项)…`
+                  : '添加标签…'}
+              </span>
             </button>
           )}
 

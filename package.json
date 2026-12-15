@@ -1,7 +1,7 @@
 {
   "name": "picstack",
   "productName": "PicStack",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Eagle-style macOS visual asset manager with overlapping stacked photo groups, infinite canvas, Xiaohongshu Chrome extension, and LAN mobile PWA sync",
   "author": "Carrilog",
   "license": "MIT",

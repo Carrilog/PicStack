@@ -171,7 +171,88 @@ test('PicStack API full lifecycle: groups, merge, split, dissolve, ingest, tags,
     assert.equal(manifest.ok, true);
     assert.equal(manifest.assets.length, 1);
 
-    // 10. Dissolve group into 3 single assets
+    // 10. Per-image tags, group batch tags, desktop context & Agent API
+    const ctxPut = await fetch(`${baseUrl}/api/v1/context`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ activeFolderId: createdFolder.id }),
+    });
+    assert.equal(ctxPut.status, 200);
+    const foldersWithCtx = await (await fetch(`${baseUrl}/api/v1/folders`)).json();
+    assert.equal(foldersWithCtx.activeFolderId, createdFolder.id);
+
+    const targetImgId = merged.images[0].id;
+    const perImgTagRes = await fetch(`${baseUrl}/api/v1/images/${targetImgId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addTags: ['单图特写', '逆光'], caption: '第一张侧脸' }),
+    });
+    assert.equal(perImgTagRes.status, 200);
+    const perImgData = await perImgTagRes.json();
+    assert.equal(perImgData.image.tags.length, 2);
+    assert.equal(perImgData.image.caption, '第一张侧脸');
+
+    // Searching by per-image tag finds the parent group!
+    const searchByImgTag = await (
+      await fetch(`${baseUrl}/api/v1/assets?search=${encodeURIComponent('单图特写')}`)
+    ).json();
+    assert.equal(searchByImgTag.assets.length, 1);
+
+    // Batch tag all images inside the group
+    const groupBatchTag = await fetch(`${baseUrl}/api/v1/assets/${group.id}/tags/batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addTags: ['整组标签'], target: 'both' }),
+    });
+    const groupAfterBatch = (await groupBatchTag.json()).asset;
+    assert.ok(groupAfterBatch.tags.some((t) => t.name === '整组标签'));
+    assert.ok(
+      groupAfterBatch.images.every((img) => img.tags.some((t) => t.name === '整组标签'))
+    );
+
+    // Agent API: schema, queue, base64 inspect, annotate image & asset, search
+    const schemaJson = await (await fetch(`${baseUrl}/api/v1/agent/schema`)).json();
+    assert.equal(schemaJson.ok, true);
+    assert.ok(Array.isArray(schemaJson.endpoints));
+
+    const queueJson = await (
+      await fetch(`${baseUrl}/api/v1/agent/queue?scope=images&filter=unanalyzed`)
+    ).json();
+    assert.equal(queueJson.total, 3);
+    assert.ok(queueJson.items[0].originalPath);
+
+    const inspectJson = await (
+      await fetch(`${baseUrl}/api/v1/agent/images/${targetImgId}?includeBase64=1`)
+    ).json();
+    assert.ok(inspectJson.image.dataUrl.startsWith('data:image/webp;base64,'));
+
+    const agentAnnotate = await fetch(
+      `${baseUrl}/api/v1/agent/images/${targetImgId}/annotate`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aiDescription: '温暖傍晚逆光特写，柔和景深',
+          aiMetadata: { lighting: 'backlit', mood: 'warm' },
+          addTags: ['AI暖调'],
+        }),
+      }
+    );
+    const annotated = await agentAnnotate.json();
+    assert.equal(annotated.ok, true);
+    assert.equal(annotated.image.aiDescription, '温暖傍晚逆光特写，柔和景深');
+    assert.ok(annotated.image.tags.some((t) => t.name === 'AI暖调'));
+
+    const agentSearch = await (
+      await fetch(`${baseUrl}/api/v1/agent/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tagNames: ['AI暖调'] }),
+      })
+    ).json();
+    assert.equal(agentSearch.total, 1);
+
+    // 11. Dissolve group into 3 single assets
     const dissolveRes = await fetch(`${baseUrl}/api/v1/assets/${group.id}/dissolve`, {
       method: 'POST',
     });
@@ -181,6 +262,50 @@ test('PicStack API full lifecycle: groups, merge, split, dissolve, ingest, tags,
   } finally {
     server.close();
     close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Safe overwrite-upgrade migration preserves v1.0.0 user database and creates backup', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { createDatabase } = await import('../src/db.js');
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picstack-migrate-'));
+  try {
+    // Simulate an existing v1.0.0 user database (user_version=0, no media_tags, no ai_* cols)
+    const legacyDb = new DatabaseSync(path.join(tempDir, 'picstack.db'));
+    legacyDb.exec(`
+      CREATE TABLE folders (id TEXT PRIMARY KEY, name TEXT NOT NULL, parent_id TEXT, color TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE tags (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, color TEXT NOT NULL DEFAULT '', group_name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+      CREATE TABLE assets (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', is_group INTEGER NOT NULL DEFAULT 0, cover_image_id TEXT, folder_id TEXT, source_url TEXT NOT NULL DEFAULT '', source_type TEXT NOT NULL DEFAULT 'local', author TEXT NOT NULL DEFAULT '', rating INTEGER NOT NULL DEFAULT 0, dominant_colors TEXT NOT NULL DEFAULT '[]', is_trashed INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, last_viewed_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+      CREATE TABLE media_items (id TEXT PRIMARY KEY, asset_id TEXT NOT NULL, filename TEXT NOT NULL, thumb_filename TEXT NOT NULL, original_name TEXT NOT NULL DEFAULT '', ext TEXT NOT NULL DEFAULT '', mime_type TEXT NOT NULL DEFAULT '', width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, file_size INTEGER NOT NULL DEFAULT 0, colors TEXT NOT NULL DEFAULT '[]', caption TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+      CREATE TABLE asset_tags (asset_id TEXT NOT NULL, tag_id TEXT NOT NULL, PRIMARY KEY (asset_id, tag_id));
+      CREATE TABLE canvas_layouts (scope TEXT NOT NULL, asset_id TEXT NOT NULL, x REAL NOT NULL DEFAULT 0, y REAL NOT NULL DEFAULT 0, width REAL NOT NULL DEFAULT 220, z_index INTEGER NOT NULL DEFAULT 1, is_expanded INTEGER NOT NULL DEFAULT 0, spread_layout TEXT NOT NULL DEFAULT 'grid', updated_at INTEGER NOT NULL, PRIMARY KEY (scope, asset_id));
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO settings VALUES ('seeded_starter', '1');
+      INSERT INTO folders VALUES ('fld_user', '我的摄影集', NULL, '', '', '', 0, 1000, 1000);
+      INSERT INTO assets VALUES ('ast_old', '珍贵老照片', '不能丢', 0, 'img_old', 'fld_user', '', 'local', '', 5, '[]', 0, NULL, NULL, 1000, 1000);
+      INSERT INTO media_items VALUES ('img_old', 'ast_old', 'old.jpg', 'old.webp', 'old.jpg', 'JPG', 'image/jpeg', 800, 600, 12345, '[]', '', '', 0, 1000);
+    `);
+    legacyDb.close();
+
+    // Open with v1.1.0 createDatabase -> must migrate safely without data loss!
+    const store = createDatabase(tempDir);
+    try {
+      const files = fs.readdirSync(tempDir);
+      assert.ok(files.some((f) => f.endsWith('.bak')), 'Expected automatic pre-migration .bak backup');
+      const asset = store.getAssetById('ast_old');
+      assert.equal(asset.title, '珍贵老照片');
+      assert.equal(asset.description, '不能丢');
+      assert.equal(asset.folderId, 'fld_user');
+      // New per-image tags work immediately on migrated DB
+      store.addMediaTags('img_old', ['升级后新标签']);
+      const after = store.getAssetById('ast_old');
+      assert.equal(after.images[0].tags[0].name, '升级后新标签');
+    } finally {
+      store.db.close();
+    }
+  } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

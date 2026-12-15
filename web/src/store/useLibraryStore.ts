@@ -21,6 +21,12 @@ interface ToastMessage {
   tone?: 'info' | 'success' | 'error';
 }
 
+export type TagModalTarget =
+  | { type: 'assets'; assetIds: string[]; title?: string }
+  | { type: 'group_images'; assetId: string; title?: string }
+  | { type: 'single_image'; assetId: string; imageId: string; title?: string }
+  | null;
+
 interface LibraryState {
   libraryName: string;
   isOffline: boolean;
@@ -60,6 +66,7 @@ interface LibraryState {
   lightboxImageIndex: number;
   showSyncModal: boolean;
   uploadModalFiles: File[] | null;
+  tagModalTarget: TagModalTarget;
   toast: ToastMessage | null;
 
   // Actions
@@ -87,6 +94,7 @@ interface LibraryState {
   setSort: (by: SortBy, dir?: 'asc' | 'desc') => void;
 
   selectOnly: (id: string) => void;
+  setSelectedIds: (ids: string[]) => void;
   toggleSelect: (id: string) => void;
   selectRange: (targetId: string) => void;
   clearSelection: () => void;
@@ -98,6 +106,7 @@ interface LibraryState {
 
   setShowSyncModal: (open: boolean) => void;
   setUploadModalFiles: (files: File[] | null) => void;
+  setTagModalTarget: (target: TagModalTarget) => void;
   notify: (text: string, tone?: 'info' | 'success' | 'error') => void;
 
   // Mutations
@@ -155,6 +164,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   lightboxImageIndex: 0,
   showSyncModal: false,
   uploadModalFiles: null,
+  tagModalTarget: null,
   toast: null,
 
   notify: (text, tone = 'info') => {
@@ -318,6 +328,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       historyIndex: trimmed.length - 1,
       selectedIds: [],
     });
+    void api.setDesktopContext({ activeFolderId: folderId }).catch(() => {});
     void get().refreshAssets();
   },
 
@@ -408,6 +419,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   selectOnly: (id) => set({ selectedIds: [id] }),
+  setSelectedIds: (ids) => set({ selectedIds: ids }),
   toggleSelect: (id) =>
     set((s) => ({
       selectedIds: s.selectedIds.includes(id)
@@ -437,6 +449,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   setShowSyncModal: (open) => set({ showSyncModal: open }),
   setUploadModalFiles: (files) => set({ uploadModalFiles: files }),
+  setTagModalTarget: (target) => set({ tagModalTarget: target }),
 
   mergeSelectedIntoGroup: async (targetId) => {
     const { selectedIds, notify, refreshAll } = get();

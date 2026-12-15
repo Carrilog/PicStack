@@ -297,11 +297,12 @@
             <button class="mode-btn active" data-mode="group">打包存为叠图组图</button>
             <button class="mode-btn" data-mode="single">存为散图</button>
           </div>
-          <input class="field" id="titleInput" style="width:180px" placeholder="组图标题" />
-          <select class="field" id="folderSelect" style="width:140px">
+          <input class="field" id="titleInput" style="width:170px" placeholder="组图标题" />
+          <select class="field" id="folderSelect" style="width:165px">
             <option value="">未分类</option>
           </select>
-          <input class="field" id="tagsInput" style="width:170px" placeholder="标签（空格或逗号分隔）" />
+          <button type="button" class="field" id="newFolderBtn" style="cursor:pointer;background:rgba(255,255,255,0.08)">+ 文件夹</button>
+          <input class="field" id="tagsInput" style="width:155px" placeholder="标签（空格或逗号分隔）" />
           <button class="submit-btn" id="submitBtn">保存到 PicStack</button>
         </div>
       </div>
@@ -326,7 +327,21 @@
   let minSize = 140;
   const selectedUrls = new Set();
 
-  // Fetch folders & default config from PicStack
+  // Fetch folders & live active folder from PicStack desktop
+  function populateFolders(folders, preferredId, activeFolderId) {
+    folderSelect.innerHTML = '<option value="">未分类</option>';
+    (folders || []).forEach((f) => {
+      const opt = document.createElement('option');
+      opt.value = f.id;
+      opt.textContent =
+        f.id === activeFolderId
+          ? `${f.displayLabel || f.name}（当前打开）`
+          : f.displayLabel || f.name;
+      folderSelect.appendChild(opt);
+    });
+    if (preferredId) folderSelect.value = preferredId;
+  }
+
   chrome.runtime
     .sendMessage({ type: 'PICSTACK_GET_META' })
     .then((res) => {
@@ -334,20 +349,30 @@
         statusText.textContent = '⚠️ 未连接到本地 PicStack 服务 (127.0.0.1:41600)';
         return;
       }
-      (res.folders || []).forEach((f) => {
-        const opt = document.createElement('option');
-        opt.value = f.id;
-        opt.textContent = f.name;
-        folderSelect.appendChild(opt);
-      });
-      if (res.config?.defaultFolderId) {
-        folderSelect.value = res.config.defaultFolderId;
-      }
+      const preferred =
+        res.activeFolderId ||
+        res.lastExtensionFolderId ||
+        res.config?.defaultFolderId ||
+        '';
+      populateFolders(res.folders || [], preferred, res.activeFolderId);
       if (res.config?.defaultTags) {
         tagsInput.value = res.config.defaultTags;
       }
     })
     .catch(() => {});
+
+  shadow.getElementById('newFolderBtn').addEventListener('click', async () => {
+    const name = window.prompt('输入新建 PicStack 文件夹名称：');
+    if (!name || !name.trim()) return;
+    const res = await chrome.runtime.sendMessage({
+      type: 'PICSTACK_CREATE_FOLDER',
+      name: name.trim(),
+    });
+    if (res?.ok) {
+      populateFolders(res.folders || [], res.folder.id, null);
+      statusText.textContent = `已创建文件夹「${res.folder.name}」`;
+    }
+  });
 
   function getFiltered() {
     return allImages.filter(

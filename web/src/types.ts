@@ -13,6 +13,10 @@ export interface MediaItem {
   fileSize: number;
   colors: string[];
   caption: string;
+  aiDescription?: string;
+  aiMetadata?: Record<string, unknown>;
+  aiAnalyzedAt?: number | null;
+  tags: TagItem[];
   sourceUrl: string;
   sortOrder: number;
   createdAt: number;
@@ -44,6 +48,9 @@ export interface AssetItem {
   id: string;
   title: string;
   description: string;
+  aiDescription?: string;
+  aiMetadata?: Record<string, unknown>;
+  aiAnalyzedAt?: number | null;
   isGroup: boolean;
   coverImageId: string | null;
   coverImage: MediaItem | null;

@@ -31,7 +31,31 @@ async function fetchJson(path, options = {}) {
   return json;
 }
 
-// Convert image URL to base64 dataUrl using browser context as fallback for strict CDNs
+function buildIndentedFolders(folders) {
+  const byParent = new Map();
+  for (const f of folders || []) {
+    const key = f.parentId || null;
+    const list = byParent.get(key) || [];
+    list.push(f);
+    byParent.set(key, list);
+  }
+  const ordered = [];
+  const walk = (parentId, depth, pathPrefix) => {
+    for (const f of byParent.get(parentId) || []) {
+      const displayPath = pathPrefix ? `${pathPrefix} / ${f.name}` : f.name;
+      ordered.push({
+        ...f,
+        depth,
+        displayLabel: `${'　'.repeat(depth)}${depth > 0 ? '└ ' : ''}${f.name}`,
+        displayPath,
+      });
+      walk(f.id, depth + 1, displayPath);
+    }
+  };
+  walk(null, 0, '');
+  return ordered;
+}
+
 async function fetchImageAsDataUrl(url) {
   const res = await fetch(url, { credentials: 'include' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -48,14 +72,12 @@ async function fetchImageAsDataUrl(url) {
 }
 
 async function ingestToServer(payload) {
-  // First attempt fast direct server-side download (works for XHS & almost all sites)
   try {
     return await fetchJson('/api/v1/ingest', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   } catch (firstErr) {
-    // Fallback: fetch images inside extension worker (with browser session/cookies) and upload as dataUrls
     if (!Array.isArray(payload.images) || payload.images.length === 0) {
       throw firstErr;
     }
@@ -73,7 +95,7 @@ async function ingestToServer(payload) {
           dataUrl,
         });
       } catch {
-        // skip failed item
+        // skip
       }
     }
     if (hydrated.length === 0) throw firstErr;
@@ -97,26 +119,65 @@ function showNotification(title, message) {
   }
 }
 
-// Register context menus
-chrome.runtime.onInstalled.addListener(() => {
+// Rebuild context menus dynamically including live PicStack folder targets
+async function rebuildContextMenus() {
+  let folders = [];
+  try {
+    const res = await fetchJson('/api/v1/folders');
+    folders = buildIndentedFolders(res.folders || []);
+  } catch {
+    folders = [];
+  }
+
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: 'picstack-save-image',
-      title: 'PicStack：保存此图片到叠图库',
+      title: 'PicStack：保存此图片到默认文件夹',
       contexts: ['image'],
     });
+
+    if (folders.length > 0) {
+      chrome.contextMenus.create({
+        id: 'picstack-save-image-to',
+        title: 'PicStack：保存此图片到指定文件夹',
+        contexts: ['image'],
+      });
+      chrome.contextMenus.create({
+        id: 'picstack-save-folder:__none__',
+        parentId: 'picstack-save-image-to',
+        title: '未分类',
+        contexts: ['image'],
+      });
+      folders.slice(0, 20).forEach((f) => {
+        chrome.contextMenus.create({
+          id: `picstack-save-folder:${f.id}`,
+          parentId: 'picstack-save-image-to',
+          title: f.displayPath || f.name,
+          contexts: ['image'],
+        });
+      });
+    }
+
     chrome.contextMenus.create({
       id: 'picstack-batch-page',
-      title: 'PicStack：批量抓取本页图片（可打包组图）',
+      title: 'PicStack：批量抓取本页图片（可选文件夹 / 打包组图）',
       contexts: ['page', 'image', 'selection'],
     });
     chrome.contextMenus.create({
       id: 'picstack-save-xhs',
-      title: 'PicStack：将本篇小红书帖子存为叠图组图',
+      title: 'PicStack：采集本篇小红书帖子为叠图组图…',
       contexts: ['page', 'image'],
       documentUrlPatterns: ['https://www.xiaohongshu.com/*', 'https://xiaohongshu.com/*'],
     });
   });
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  void rebuildContextMenus();
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void rebuildContextMenus();
 });
 
 async function openBatchPickerInTab(tabId) {
@@ -126,7 +187,6 @@ async function openBatchPickerInTab(tabId) {
   });
 }
 
-// Extract Xiaohongshu __INITIAL_STATE__ cleanly from MAIN world
 async function readXhsMainWorldState(tabId) {
   try {
     const results = await chrome.scripting.executeScript({
@@ -137,7 +197,6 @@ async function readXhsMainWorldState(tabId) {
           const st = window.__INITIAL_STATE__;
           if (!st || !st.note) return null;
 
-          // Match current noteId from URL (/explore/<id> or /discovery/item/<id>)
           const match = location.pathname.match(/\/(?:explore|discovery\/item)\/([a-zA-Z0-9]+)/);
           const currentNoteId = match ? match[1] : st.note.currentNoteId || '';
           const map = st.note.noteDetailMap || {};
@@ -196,15 +255,24 @@ async function readXhsMainWorldState(tabId) {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab?.id) return;
 
-  if (info.menuItemId === 'picstack-save-image' && info.srcUrl) {
+  if (
+    (info.menuItemId === 'picstack-save-image' ||
+      String(info.menuItemId).startsWith('picstack-save-folder:')) &&
+    info.srcUrl
+  ) {
     try {
       const cfg = await getConfig();
+      let folderId = cfg.defaultFolderId || null;
+      if (String(info.menuItemId).startsWith('picstack-save-folder:')) {
+        const chosen = String(info.menuItemId).slice('picstack-save-folder:'.length);
+        folderId = chosen === '__none__' ? null : chosen;
+      }
       const res = await ingestToServer({
         mode: 'single',
         title: tab.title || '网页图片',
         sourceUrl: info.pageUrl || tab.url || '',
         sourceType: 'web',
-        folderId: cfg.defaultFolderId || null,
+        folderId,
         tags: cfg.defaultTags ? cfg.defaultTags.split(/[,，\s]+/).filter(Boolean) : [],
         referer: info.pageUrl || tab.url || '',
         images: [{ url: info.srcUrl }],
@@ -216,7 +284,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   } else if (info.menuItemId === 'picstack-batch-page') {
     await openBatchPickerInTab(tab.id);
   } else if (info.menuItemId === 'picstack-save-xhs') {
-    chrome.tabs.sendMessage(tab.id, { type: 'PICSTACK_CAPTURE_XHS' }).catch(() => {});
+    chrome.tabs.sendMessage(tab.id, { type: 'PICSTACK_OPEN_XHS_DIALOG' }).catch(() => {});
   }
 });
 
@@ -227,38 +295,44 @@ chrome.commands.onCommand.addListener(async (command) => {
   }
 });
 
-// Unified message router for Popup & Content Scripts
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
-      if (msg.type === 'PICSTACK_HEALTH') {
-        const data = await fetchJson('/api/v1/health');
-        const [foldersRes, tagsRes] = await Promise.all([
+      if (msg.type === 'PICSTACK_HEALTH' || msg.type === 'PICSTACK_GET_META') {
+        const [health, foldersRes, tagsRes] = await Promise.all([
+          fetchJson('/api/v1/health'),
           fetchJson('/api/v1/folders'),
           fetchJson('/api/v1/tags'),
         ]);
         const cfg = await getConfig();
+        const folders = buildIndentedFolders(foldersRes.folders || []);
+        // Keep right-click folder menus fresh whenever popup/overlay fetches metadata
+        void rebuildContextMenus();
         sendResponse({
           ok: true,
-          health: data,
-          folders: foldersRes.folders,
-          tags: tagsRes.tags,
+          health,
+          folders,
+          activeFolderId: foldersRes.activeFolderId || null,
+          lastExtensionFolderId: foldersRes.lastExtensionFolderId || null,
+          tags: tagsRes.tags || [],
           config: cfg,
         });
-      } else if (msg.type === 'PICSTACK_GET_META') {
-        const [foldersRes, tagsRes] = await Promise.all([
-          fetchJson('/api/v1/folders'),
-          fetchJson('/api/v1/tags'),
-        ]);
-        const cfg = await getConfig();
-        sendResponse({
-          ok: true,
-          folders: foldersRes.folders,
-          tags: tagsRes.tags,
-          config: cfg,
+      } else if (msg.type === 'PICSTACK_CREATE_FOLDER') {
+        const created = await fetchJson('/api/v1/folders', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: msg.name,
+            parentId: msg.parentId || null,
+          }),
         });
+        const folders = buildIndentedFolders(created.folders || []);
+        void rebuildContextMenus();
+        sendResponse({ ok: true, folder: created.folder, folders });
       } else if (msg.type === 'PICSTACK_INGEST') {
         const res = await ingestToServer(msg.payload);
+        if (msg.payload?.folderId !== undefined) {
+          await chrome.storage.sync.set({ defaultFolderId: msg.payload.folderId || '' });
+        }
         showNotification(
           'PicStack 收藏成功',
           msg.payload.mode === 'group'

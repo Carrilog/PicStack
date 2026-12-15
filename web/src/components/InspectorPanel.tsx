@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   ArrowRight,
   Download,
+  Tag,
+  Sparkles,
 } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { api } from '../api/client';
@@ -46,6 +48,7 @@ export const InspectorPanel: React.FC = () => {
     openLightbox,
     mergeSelectedIntoGroup,
     dissolveAssetGroup,
+    setTagModalTarget,
     notify,
   } = useLibraryStore();
 
@@ -60,11 +63,20 @@ export const InspectorPanel: React.FC = () => {
   const [tagInput, setTagInput] = useState('');
   const [batchTagInput, setBatchTagInput] = useState('');
   const [folderDescDraft, setFolderDescDraft] = useState('');
+  const [focusedImageId, setFocusedImageId] = useState<string | null>(null);
+  const [singleImgTagInput, setSingleImgTagInput] = useState('');
 
   useEffect(() => {
     if (singleAsset) {
       setTitleDraft(singleAsset.title || '');
       setDescDraft(singleAsset.description || '');
+      setFocusedImageId((prev) =>
+        singleAsset.images.some((i) => i.id === prev)
+          ? prev
+          : singleAsset.coverImageId || singleAsset.images[0]?.id || null
+      );
+    } else {
+      setFocusedImageId(null);
     }
   }, [singleAsset?.id, singleAsset?.title, singleAsset?.description]);
 
@@ -478,57 +490,95 @@ export const InspectorPanel: React.FC = () => {
         </select>
       </div>
 
-      {/* Stacked Group Photo Strip */}
+      {/* Stacked Group Photo Strip & Per-Image Tagging */}
       <div className="mb-3 border-t border-white/[0.065] pt-3">
-        <div className="mb-2 flex items-center justify-between">
+        <div className="mb-2 flex items-center justify-between gap-1">
           <span className="text-[11px] text-[#7D828D]">
             {singleAsset.isGroup ? `组图照片 (${singleAsset.imageCount})` : '叠加成组'}
           </span>
 
-          <label className="flex cursor-pointer items-center gap-1 rounded-[4px] bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-[#C9CDD6] hover:bg-white/[0.12] hover:text-white">
-            <Plus className="h-3 w-3" />
-            <span>加图</span>
-            <input
-              type="file"
-              multiple
-              accept="image/*"
-              className="hidden"
-              onChange={async (e) => {
-                const files = Array.from(e.target.files || []);
-                if (!files.length) return;
-                const fd = new FormData();
-                files.forEach((f) => fd.append('files', f));
-                await api.appendImagesToAsset(singleAsset.id, fd);
-                await refreshAll();
-                notify(`已向该组图添加 ${files.length} 张照片`, 'success');
-                e.target.value = '';
-              }}
-            />
-          </label>
+          <div className="flex items-center gap-1">
+            {singleAsset.isGroup && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTagModalTarget({
+                    type: 'group_images',
+                    assetId: singleAsset.id,
+                  })
+                }
+                title="一键给组内所有照片批量添加标签"
+                className="flex items-center gap-0.5 rounded-[4px] bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-[#C9CDD6] hover:bg-white/[0.12] hover:text-white"
+              >
+                <Tag className="h-2.5 w-2.5" />
+                <span>批量打标</span>
+              </button>
+            )}
+            <label className="flex cursor-pointer items-center gap-0.5 rounded-[4px] bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] text-[#C9CDD6] hover:bg-white/[0.12] hover:text-white">
+              <Plus className="h-3 w-3" />
+              <span>加图</span>
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const files = Array.from(e.target.files || []);
+                  if (!files.length) return;
+                  const fd = new FormData();
+                  files.forEach((f) => fd.append('files', f));
+                  await api.appendImagesToAsset(singleAsset.id, fd);
+                  await refreshAll();
+                  notify(`已向该组图添加 ${files.length} 张照片`, 'success');
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-1.5">
           {singleAsset.images.map((img, idx) => {
             const isCover = img.id === singleAsset.coverImageId;
+            const isFocused = singleAsset.isGroup && img.id === focusedImageId;
             return (
               <div
                 key={img.id}
-                className={`group relative aspect-square overflow-hidden rounded-[4px] bg-[#131416] border ${
-                  isCover ? 'border-[#0A84FF]' : 'border-white/[0.07]'
+                onClick={() => {
+                  if (singleAsset.isGroup) setFocusedImageId(img.id);
+                  else openLightbox(singleAsset.id, idx);
+                }}
+                onDoubleClick={() => openLightbox(singleAsset.id, idx)}
+                className={`group relative aspect-square cursor-pointer overflow-hidden rounded-[4px] bg-[#131416] border ${
+                  isFocused
+                    ? 'border-[#0A84FF] ring-1 ring-[#0A84FF]/50'
+                    : isCover
+                      ? 'border-white/30'
+                      : 'border-white/[0.07]'
                 }`}
               >
                 <img
                   src={img.thumbUrl}
                   alt=""
-                  onClick={() => openLightbox(singleAsset.id, idx)}
-                  className="h-full w-full cursor-pointer object-cover"
+                  className="h-full w-full object-cover"
                 />
                 {isCover && singleAsset.images.length > 1 && (
                   <span className="pointer-events-none absolute top-1 left-1 rounded-[3px] bg-black/70 px-1 text-[9px] text-white backdrop-blur-sm">
                     封面
                   </span>
                 )}
-                <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/75 px-1 py-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                {img.tags && img.tags.length > 0 && (
+                  <span
+                    title={`该单图含 ${img.tags.length} 个独立标签`}
+                    className="pointer-events-none absolute top-1 right-1 rounded-[3px] bg-black/65 px-1 text-[8.5px] text-[#7CC4FF] backdrop-blur-sm"
+                  >
+                    #{img.tags.length}
+                  </span>
+                )}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/75 px-1 py-0.5 opacity-0 transition-opacity group-hover:opacity-100"
+                >
                   <div className="flex items-center gap-0.5">
                     {idx > 0 && (
                       <button
@@ -586,6 +636,96 @@ export const InspectorPanel: React.FC = () => {
             );
           })}
         </div>
+
+        {/* Selected single photo independent tags editor inside group */}
+        {singleAsset.isGroup &&
+          (() => {
+            const focusedIdx = singleAsset.images.findIndex((i) => i.id === focusedImageId);
+            const focusedImg =
+              focusedIdx >= 0 ? singleAsset.images[focusedIdx] : singleAsset.images[0];
+            if (!focusedImg) return null;
+            const imgTags = focusedImg.tags || [];
+            return (
+              <div className="mt-2.5 rounded-[6px] border border-white/[0.06] bg-[#151619] p-2">
+                <div className="mb-1.5 flex items-center justify-between text-[10.5px] text-[#8E939F]">
+                  <span>
+                    第 {focusedIdx >= 0 ? focusedIdx + 1 : 1} 张独立标签（双击缩略图看大图）
+                  </span>
+                </div>
+                {imgTags.length > 0 && (
+                  <div className="mb-1.5 flex flex-wrap gap-1">
+                    {imgTags.map((t) => (
+                      <span
+                        key={t.id}
+                        className="inline-flex items-center gap-1 rounded-[4px] bg-white/[0.07] px-1.5 py-[1px] text-[10.5px] text-[#D8DBE2]"
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: t.color || '#8B909B' }}
+                        />
+                        <span>{t.name}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await api.updateImage(focusedImg.id, { removeTags: [t.name] });
+                            await refreshAll();
+                          }}
+                          className="text-[#6E737F] hover:text-white"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const names = singleImgTagInput
+                      .split(/[,，\s]+/)
+                      .map((s) => s.trim().replace(/^#+/, ''))
+                      .filter(Boolean);
+                    if (names.length === 0) return;
+                    setSingleImgTagInput('');
+                    await api.updateImage(focusedImg.id, { addTags: names });
+                    await refreshAll();
+                  }}
+                  className="flex gap-1"
+                >
+                  <input
+                    value={singleImgTagInput}
+                    onChange={(e) => setSingleImgTagInput(e.target.value)}
+                    placeholder="为这张照片单独打标..."
+                    className="h-[24px] flex-1 rounded-[4px] border border-white/[0.06] bg-[#1C1D20] px-2 text-[11px] text-white placeholder-[#5B606B] outline-none focus:border-[#0A84FF]"
+                  />
+                  <button
+                    type="submit"
+                    className="flex h-[24px] w-[24px] items-center justify-center rounded-[4px] bg-white/[0.08] text-[#C9CDD6] hover:bg-white/[0.15] hover:text-white"
+                  >
+                    <Plus className="h-3 w-3" />
+                  </button>
+                </form>
+                {focusedImg.aiDescription && (
+                  <div className="mt-2 border-t border-white/[0.06] pt-1.5 text-[10.5px] leading-relaxed text-[#9CA3AF]">
+                    <span className="mr-1 inline-flex items-center gap-0.5 text-[#7CC4FF]">
+                      <Sparkles className="h-2.5 w-2.5" /> AI:
+                    </span>
+                    {focusedImg.aiDescription}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+        {singleAsset.aiDescription && (
+          <div className="mt-2 rounded-[6px] border border-white/[0.06] bg-[#151619] p-2 text-[11px] leading-relaxed text-[#9CA3AF]">
+            <div className="mb-1 flex items-center gap-1 text-[10.5px] font-medium text-[#7CC4FF]">
+              <Sparkles className="h-3 w-3" />
+              <span>AI 画面特点</span>
+            </div>
+            <div>{singleAsset.aiDescription}</div>
+          </div>
+        )}
 
         {singleAsset.isGroup && (
           <button

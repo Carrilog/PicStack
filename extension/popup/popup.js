@@ -6,6 +6,7 @@ const xhsMeta = document.getElementById('xhsMeta');
 const saveXhsBtn = document.getElementById('saveXhsBtn');
 const batchBtn = document.getElementById('batchBtn');
 const folderSelect = document.getElementById('folderSelect');
+const newFolderBtn = document.getElementById('newFolderBtn');
 const tagsInput = document.getElementById('tagsInput');
 const serverUrlInput = document.getElementById('serverUrlInput');
 const saveConfigBtn = document.getElementById('saveConfigBtn');
@@ -34,15 +35,41 @@ async function init() {
     connStatus.textContent = `已连接 · ${s.groups} 组图 / ${s.totalImages} 张图`;
     connStatus.className = 'status-line ok';
 
-    (res.folders || []).forEach((f) => {
-      const opt = document.createElement('option');
-      opt.value = f.id;
-      opt.textContent = f.name;
-      folderSelect.appendChild(opt);
+    const populate = (list, activeId) => {
+      folderSelect.innerHTML = '<option value="">未分类</option>';
+      (list || []).forEach((f) => {
+        const opt = document.createElement('option');
+        opt.value = f.id;
+        opt.textContent =
+          f.id === activeId
+            ? `${f.displayLabel || f.name}（PicStack 当前打开）`
+            : f.displayLabel || f.name;
+        folderSelect.appendChild(opt);
+      });
+    };
+
+    populate(res.folders || [], res.activeFolderId);
+    const preferred =
+      res.activeFolderId ||
+      stored.defaultFolderId ||
+      res.lastExtensionFolderId ||
+      '';
+    if (preferred) folderSelect.value = preferred;
+
+    newFolderBtn.addEventListener('click', async () => {
+      const name = window.prompt('在 PicStack 中新建文件夹：');
+      if (!name || !name.trim()) return;
+      const created = await chrome.runtime.sendMessage({
+        type: 'PICSTACK_CREATE_FOLDER',
+        name: name.trim(),
+      });
+      if (created?.ok) {
+        populate(created.folders || [], res.activeFolderId);
+        folderSelect.value = created.folder.id;
+        chrome.storage.sync.set({ defaultFolderId: created.folder.id });
+        feedback.textContent = `✅ 已创建文件夹「${created.folder.name}」`;
+      }
     });
-    if (stored.defaultFolderId) {
-      folderSelect.value = stored.defaultFolderId;
-    }
   } else {
     connStatus.textContent = '未连接本地服务（请先启动 PicStack）';
     connStatus.className = 'status-line err';

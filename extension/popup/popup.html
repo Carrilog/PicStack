@@ -41,10 +41,13 @@
       <!-- Default Save Target & Tags -->
       <section class="card form-card">
         <div class="field-row">
-          <label for="folderSelect">默认保存文件夹</label>
-          <select id="folderSelect">
-            <option value="">自动 / 未分类</option>
-          </select>
+          <label for="folderSelect">保存到 PicStack 文件夹</label>
+          <div class="inline-row">
+            <select id="folderSelect">
+              <option value="">未分类</option>
+            </select>
+            <button class="small-btn" id="newFolderBtn" title="在 PicStack 中新建文件夹">+ 新建</button>
+          </div>
         </div>
         <div class="field-row">
           <label for="tagsInput">附加标签（逗号或空格分隔）</label>

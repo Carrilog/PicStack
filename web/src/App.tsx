@@ -10,6 +10,7 @@ import { TagManagerView } from './components/TagManagerView';
 import { GroupLightbox } from './components/GroupLightbox';
 import { MobileSyncModal } from './components/MobileSyncModal';
 import { UploadGroupModal } from './components/UploadGroupModal';
+import { QuickTagModal } from './components/QuickTagModal';
 import { MobileShell } from './components/MobileShell';
 import { api } from './api/client';
 
@@ -145,6 +146,7 @@ export function App() {
       <GroupLightbox />
       <MobileSyncModal />
       <UploadGroupModal />
+      <QuickTagModal />
 
       {/* Minimal macOS Toast Pill */}
       {toast && (
