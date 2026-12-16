@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   Images,
   Layers,
@@ -59,6 +59,112 @@ export const Sidebar: React.FC = () => {
   const [editingName, setEditingName] = useState('');
   const [menuFolderId, setMenuFolderId] = useState<string | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const createFormRef = useRef<HTMLFormElement | null>(null);
+  const createInputRef = useRef<HTMLInputElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const newFolderNameRef = useRef('');
+  const pointerDownOutsideCreateRef = useRef(false);
+
+  newFolderNameRef.current = newFolderName;
+
+  const closeCreateFolderForm = useCallback(() => {
+    setCreatingParentId(undefined);
+    setNewFolderName('');
+    setNewFolderColor('');
+  }, []);
+
+  useEffect(() => {
+    if (creatingParentId === undefined) return;
+    const rafId = requestAnimationFrame(() => {
+      createInputRef.current?.focus();
+      createFormRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [creatingParentId]);
+
+  useEffect(() => {
+    if (creatingParentId && !folders.some((f) => f.id === creatingParentId)) {
+      closeCreateFolderForm();
+    }
+  }, [creatingParentId, folders, closeCreateFolderForm]);
+
+  useEffect(() => {
+    if (creatingParentId === undefined) return;
+    pointerDownOutsideCreateRef.current = false;
+
+    const isInsideCreateFormOrTrigger = (target: EventTarget | null) => {
+      if (!(target instanceof Node)) return false;
+      if (createFormRef.current?.contains(target)) return true;
+      if (target instanceof Element && target.closest('[data-folder-create-trigger="true"]')) {
+        return true;
+      }
+      return false;
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (isInsideCreateFormOrTrigger(e.target)) {
+        pointerDownOutsideCreateRef.current = false;
+        return;
+      }
+      pointerDownOutsideCreateRef.current = true;
+      // Clicking/dragging outside the sidebar won't cause layout shift inside the sidebar,
+      // so close immediately (covers canvas panning, marquee selection, card dragging, etc.).
+      const isOutsideSidebar =
+        !(e.target instanceof Node) || !sidebarRef.current?.contains(e.target);
+      if (isOutsideSidebar && !newFolderNameRef.current.trim()) {
+        closeCreateFolderForm();
+      }
+    };
+
+    const handleClick = (e: MouseEvent) => {
+      const startedOutside = e.detail === 0 || pointerDownOutsideCreateRef.current;
+      pointerDownOutsideCreateRef.current = false;
+      if (!startedOutside) return;
+      if (isInsideCreateFormOrTrigger(e.target)) return;
+      if (!newFolderNameRef.current.trim()) {
+        closeCreateFolderForm();
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (isInsideCreateFormOrTrigger(e.target)) return;
+      if (!newFolderNameRef.current.trim()) {
+        closeCreateFolderForm();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('click', handleClick, true);
+    document.addEventListener('contextmenu', handleContextMenu, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('click', handleClick, true);
+      document.removeEventListener('contextmenu', handleContextMenu, true);
+    };
+  }, [creatingParentId, closeCreateFolderForm]);
+
+  useEffect(() => {
+    if (!menuFolderId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target;
+      if (target instanceof Node && menuRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-folder-menu-trigger="true"]')) {
+        return;
+      }
+      setMenuFolderId(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuFolderId(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [menuFolderId]);
 
   const { childrenMap, totalCountMap } = useMemo(() => {
     const cMap = new Map<string | null, FolderItem[]>();
@@ -154,8 +260,7 @@ export const Sidebar: React.FC = () => {
       if (creatingParentId) {
         setExpandedIds((prev) => ({ ...prev, [creatingParentId]: true }));
       }
-      setNewFolderName('');
-      setCreatingParentId(undefined);
+      closeCreateFolderForm();
       await refreshAll();
       notify(`已创建文件夹「${trimmed}」`, 'success');
     } catch (err: any) {
@@ -203,14 +308,85 @@ export const Sidebar: React.FC = () => {
     }
   };
 
+  const folderMatchesSearch = (folder: FolderItem, query: string): boolean => {
+    if (!query) return true;
+    if (folder.name.toLowerCase().includes(query)) return true;
+    const kids = childrenMap.get(folder.id) || [];
+    return kids.some((k) => folderMatchesSearch(k, query));
+  };
+
+  const renderCreateFolderForm = (depth = 0) => {
+    const parentName = creatingParentId
+      ? folders.find((f) => f.id === creatingParentId)?.name || ''
+      : '';
+    const indentPx = creatingParentId ? Math.min(depth * 12, 36) : 0;
+
+    return (
+      <form
+        key={creatingParentId ?? '__root__'}
+        ref={createFormRef}
+        onSubmit={handleCreateFolder}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation();
+            closeCreateFolderForm();
+          }
+        }}
+        style={indentPx > 0 ? { marginLeft: `${indentPx}px` } : undefined}
+        className={`${
+          creatingParentId ? 'my-1' : 'mb-2'
+        } rounded-lg border border-white/[0.1] bg-[#151619] p-2`}
+      >
+        <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px] text-[#8E939F]">
+          <span className="truncate">
+            {creatingParentId ? `子文件夹 · ${parentName}` : '新建文件夹'}
+          </span>
+          <button
+            type="button"
+            onClick={closeCreateFolderForm}
+            className="shrink-0 text-[#6B707B] hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+        <input
+          ref={createInputRef}
+          autoFocus
+          value={newFolderName}
+          onChange={(e) => setNewFolderName(e.target.value)}
+          placeholder="文件夹名称"
+          className="w-full rounded-[5px] bg-[#1E2025] px-2 py-1 text-[12px] text-white outline-none ring-1 ring-white/[0.08] focus:ring-[#0A84FF]"
+        />
+        <div className="mt-2 flex items-center justify-between">
+          <div className="flex items-center gap-1">
+            {FOLDER_COLORS.slice(0, 6).map((c, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setNewFolderColor(c)}
+                className={`h-3 w-3 rounded-full border border-white/20 ${
+                  newFolderColor === c ? 'scale-125 ring-1 ring-white' : ''
+                }`}
+                style={{ backgroundColor: c || '#6B707B' }}
+              />
+            ))}
+          </div>
+          <button
+            type="submit"
+            className="rounded-[5px] bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-[#0071E3]"
+          >
+            创建
+          </button>
+        </div>
+      </form>
+    );
+  };
+
   const renderFolderNode = (folder: FolderItem, depth = 0) => {
-    if (
-      folderSearch.trim() &&
-      !folder.name.toLowerCase().includes(folderSearch.trim().toLowerCase())
-    ) {
-      const kids = childrenMap.get(folder.id) || [];
-      const matchingKids = kids.map((k) => renderFolderNode(k, depth + 1)).filter(Boolean);
-      if (matchingKids.length === 0) return null;
+    const searchLower = folderSearch.trim().toLowerCase();
+    if (searchLower && !folderMatchesSearch(folder, searchLower)) {
+      return null;
     }
 
     const children = childrenMap.get(folder.id) || [];
@@ -231,7 +407,16 @@ export const Sidebar: React.FC = () => {
           }}
           onDragLeave={() => setDragOverFolderId(null)}
           onDrop={(e) => handleDropOnFolder(e, folder.id)}
-          onClick={() => navigate('all', folder.id)}
+          onClick={() => {
+            if (!isActive) {
+              navigate('all', folder.id);
+              if (hasChildren && !isExpanded) {
+                setExpandedIds((prev) => ({ ...prev, [folder.id]: true }));
+              }
+            } else if (hasChildren) {
+              setExpandedIds((prev) => ({ ...prev, [folder.id]: !isExpanded }));
+            }
+          }}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
           className={`group relative flex h-[28px] cursor-pointer items-center gap-1.5 rounded-[6px] pr-2 text-[12.5px] transition-colors ${
             isDragOver
@@ -290,6 +475,7 @@ export const Sidebar: React.FC = () => {
           <div className="flex items-center gap-1">
             <button
               type="button"
+              data-folder-menu-trigger="true"
               onClick={(e) => {
                 e.stopPropagation();
                 setMenuFolderId(menuFolderId === folder.id ? null : folder.id);
@@ -305,15 +491,20 @@ export const Sidebar: React.FC = () => {
 
           {menuFolderId === folder.id && (
             <div
+              ref={menuRef}
               onClick={(e) => e.stopPropagation()}
               className="absolute top-7 right-2 z-50 w-36 rounded-lg border border-white/[0.1] bg-[#24262B]/95 p-1 shadow-2xl backdrop-blur-xl"
             >
               <button
                 type="button"
+                data-folder-create-trigger="true"
                 onClick={() => {
                   setMenuFolderId(null);
+                  setExpandedIds((prev) => ({ ...prev, [folder.id]: true }));
                   setCreatingParentId(folder.id);
                   setNewFolderName('');
+                  setNewFolderColor('');
+                  requestAnimationFrame(() => createInputRef.current?.focus());
                 }}
                 className="flex w-full items-center gap-2 rounded-[5px] px-2 py-1.5 text-left text-[12px] text-[#D8DBE2] hover:bg-white/[0.08]"
               >
@@ -344,6 +535,8 @@ export const Sidebar: React.FC = () => {
           )}
         </div>
 
+        {creatingParentId === folder.id && renderCreateFolderForm(depth + 1)}
+
         {hasChildren && isExpanded && (
           <div>{children.map((child) => renderFolderNode(child, depth + 1))}</div>
         )}
@@ -357,6 +550,7 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
+      ref={sidebarRef}
       onClick={() => menuFolderId && setMenuFolderId(null)}
       className="flex h-full w-[224px] shrink-0 flex-col border-r border-white/[0.065] bg-[#1C1D20] select-none"
     >
@@ -458,9 +652,13 @@ export const Sidebar: React.FC = () => {
             </span>
             <button
               type="button"
+              data-folder-create-trigger="true"
               onClick={() => {
+                setMenuFolderId(null);
                 setCreatingParentId(null);
                 setNewFolderName('');
+                setNewFolderColor('');
+                requestAnimationFrame(() => createInputRef.current?.focus());
               }}
               title="新建文件夹"
               className="flex h-5 w-5 items-center justify-center rounded text-[#6D727E] hover:bg-white/[0.07] hover:text-[#ECEEF2]"
@@ -469,57 +667,7 @@ export const Sidebar: React.FC = () => {
             </button>
           </div>
 
-          {creatingParentId !== undefined && (
-            <form
-              onSubmit={handleCreateFolder}
-              className="mb-2 rounded-lg border border-white/[0.1] bg-[#151619] p-2"
-            >
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#8E939F]">
-                <span>
-                  {creatingParentId
-                    ? `子文件夹 · ${
-                        folders.find((f) => f.id === creatingParentId)?.name || ''
-                      }`
-                    : '新建文件夹'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCreatingParentId(undefined)}
-                  className="text-[#6B707B] hover:text-white"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <input
-                autoFocus
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder="文件夹名称"
-                className="w-full rounded-[5px] bg-[#1E2025] px-2 py-1 text-[12px] text-white outline-none ring-1 ring-white/[0.08] focus:ring-[#0A84FF]"
-              />
-              <div className="mt-2 flex items-center justify-between">
-                <div className="flex items-center gap-1">
-                  {FOLDER_COLORS.slice(0, 6).map((c, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setNewFolderColor(c)}
-                      className={`h-3 w-3 rounded-full border border-white/20 ${
-                        newFolderColor === c ? 'scale-125 ring-1 ring-white' : ''
-                      }`}
-                      style={{ backgroundColor: c || '#6B707B' }}
-                    />
-                  ))}
-                </div>
-                <button
-                  type="submit"
-                  className="rounded-[5px] bg-[#0A84FF] px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-[#0071E3]"
-                >
-                  创建
-                </button>
-              </div>
-            </form>
-          )}
+          {creatingParentId === null && renderCreateFolderForm(0)}
 
           <div className="space-y-[1px]">
             {rootFolders.map((f) => renderFolderNode(f, 0))}
