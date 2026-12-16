@@ -1,5 +1,7 @@
 /**
- * PicStack Eagle-Style Drag-to-Collect & Stack Basket (with live Folder Picker!)
+ * PicStack Eagle-Style Drag-to-Collect & Stack Basket
+ * Includes live Folder Picker + clickable preview thumbnails so you can remove
+ * any unwanted photo from the Stack Basket before saving as a stacked group!
  */
 (() => {
   if (window.__PICSTACK_DRAG_READY__) return;
@@ -50,6 +52,52 @@
     const shadow = dockHost.attachShadow({ mode: 'open' });
     shadow.innerHTML = `
       <style>
+        .shell {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+          color: #fff;
+        }
+        .basket-strip {
+          display: none;
+          max-width: 560px;
+          overflow-x: auto;
+          padding: 7px 9px;
+          gap: 7px;
+          border-radius: 12px;
+          background: rgba(24, 26, 31, 0.96);
+          border: 1px solid rgba(255,255,255,0.12);
+          box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+          backdrop-filter: blur(14px);
+        }
+        .b-item {
+          position: relative;
+          width: 46px;
+          height: 58px;
+          border-radius: 6px;
+          overflow: hidden;
+          flex-shrink: 0;
+          border: 1px solid rgba(255,255,255,0.16);
+          background: #141518;
+        }
+        .b-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .b-rm {
+          position: absolute;
+          top: 2px; right: 2px;
+          width: 16px; height: 16px;
+          border: none;
+          border-radius: 999px;
+          background: rgba(0,0,0,0.78);
+          color: #fff;
+          font-size: 10px;
+          line-height: 16px;
+          text-align: center;
+          padding: 0;
+          cursor: pointer;
+        }
+        .b-rm:hover { background: #e11d48; }
         .dock {
           display: flex;
           align-items: center;
@@ -60,8 +108,6 @@
           border: 1px solid rgba(255,255,255,0.13);
           box-shadow: 0 18px 50px rgba(0,0,0,0.62);
           backdrop-filter: blur(16px);
-          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
-          color: #fff;
         }
         .folder-select {
           height: 36px;
@@ -103,18 +149,22 @@
           color: #D1D5DB;
         }
       </style>
-      <div class="dock">
-        <select class="folder-select" id="folderSelect" title="选择保存目标文件夹">
-          <option value="">未分类</option>
-        </select>
-        <div class="zone" id="singleZone">拖放 · 存为单图</div>
-        <div class="zone" id="basketZone">拖放 · 加入组图篮 (<span id="basketCount">0</span>)</div>
-        <button class="btn" id="saveBasketBtn" style="display:none">存为叠图组图</button>
-        <button class="btn ghost" id="clearBasketBtn" style="display:none">清空</button>
+      <div class="shell">
+        <div class="basket-strip" id="basketStrip"></div>
+        <div class="dock">
+          <select class="folder-select" id="folderSelect" title="选择保存目标文件夹">
+            <option value="">未分类</option>
+          </select>
+          <div class="zone" id="singleZone">拖放 · 存为单图</div>
+          <div class="zone" id="basketZone">拖放 · 加入组图篮 (<span id="basketCount">0</span>)</div>
+          <button class="btn" id="saveBasketBtn" style="display:none">存为叠图组图</button>
+          <button class="btn ghost" id="clearBasketBtn" style="display:none">清空</button>
+        </div>
       </div>
     `;
 
     folderSelectEl = shadow.getElementById('folderSelect');
+    const basketStrip = shadow.getElementById('basketStrip');
     const singleZone = shadow.getElementById('singleZone');
     const basketZone = shadow.getElementById('basketZone');
     const basketCount = shadow.getElementById('basketCount');
@@ -126,6 +176,18 @@
       const has = basket.length > 0;
       saveBasketBtn.style.display = has ? 'inline-block' : 'none';
       clearBasketBtn.style.display = has ? 'inline-block' : 'none';
+      basketStrip.style.display = has ? 'flex' : 'none';
+      basketStrip.innerHTML = '';
+      basket.forEach((url, idx) => {
+        const item = document.createElement('div');
+        item.className = 'b-item';
+        item.innerHTML = `<img src="${url}" /><button type="button" class="b-rm" title="从组图篮移除">✕</button>`;
+        item.querySelector('.b-rm').addEventListener('click', () => {
+          basket.splice(idx, 1);
+          syncBasketUI();
+        });
+        basketStrip.appendChild(item);
+      });
       if (!has && !draggedUrl) dockHost.style.display = 'none';
     }
 

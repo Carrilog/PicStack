@@ -24,7 +24,14 @@
           <span class="xhs-badge">小红书</span>
           <span id="xhsPostTitle">检测到小红书帖子</span>
         </div>
-        <div class="xhs-meta" id="xhsMeta">正在解析组图...</div>
+        <div class="xhs-meta-row">
+          <span class="xhs-meta" id="xhsMeta">正在解析组图...</span>
+          <div class="xhs-sel-actions" id="xhsSelActions" style="display: none">
+            <button type="button" class="mini-pill" id="xhsSelectAllBtn">全选</button>
+            <button type="button" class="mini-pill" id="xhsInvertBtn">反选</button>
+          </div>
+        </div>
+        <div class="xhs-grid" id="xhsGrid" style="display: none"></div>
         <button class="primary-btn xhs-btn" id="saveXhsBtn">
           一键存为叠图组图
         </button>

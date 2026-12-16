@@ -286,6 +286,7 @@
             <span id="minSizeVal" style="color:#fff;min-width:44px">140px</span>
           </label>
           <button id="selectAllBtn">全选</button>
+          <button id="invertBtn">反选</button>
           <button id="clearAllBtn">清空</button>
           <span class="status" id="statusText"></span>
         </div>
@@ -433,6 +434,14 @@
 
   shadow.getElementById('selectAllBtn').addEventListener('click', () => {
     getFiltered().forEach((i) => selectedUrls.add(i.url));
+    renderGrid(false);
+  });
+
+  shadow.getElementById('invertBtn').addEventListener('click', () => {
+    getFiltered().forEach((i) => {
+      if (selectedUrls.has(i.url)) selectedUrls.delete(i.url);
+      else selectedUrls.add(i.url);
+    });
     renderGrid(false);
   });
 

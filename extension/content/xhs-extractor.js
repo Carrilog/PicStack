@@ -1,8 +1,7 @@
 /**
- * PicStack Xiaohongshu (小红书) Post Group Extractor + Folder/Tag Save Popover
- * Clicking the floating button lets you pick which PicStack folder to save into
- * (synced live from PicStack desktop, with inline "+ 新建文件夹"), edit title/tags,
- * and save the entire post as a stacked photo group!
+ * PicStack Xiaohongshu (小红书) Post Group Extractor + Interactive Photo Selection Popover
+ * Lets you uncheck unwanted photos, pick target PicStack folder (with live "+ 新建"),
+ * edit title & tags, and save only selected photos as a stacked photo group!
  */
 (() => {
   if (window.__PICSTACK_XHS_READY__) return;
@@ -166,17 +165,25 @@
 
   async function saveCurrentPost(overrides = {}) {
     const post = overrides.preExtracted || (await extractCurrentXhsPost());
-    if (!post.images || post.images.length === 0) {
-      showToast('未检测到小红书帖子图片，请先点开一篇图文笔记', true);
-      return { ok: false, error: '未检测到图片' };
+    const allImages = post.images || [];
+    const chosenImages = Array.isArray(overrides.selectedImages)
+      ? overrides.selectedImages
+      : Array.isArray(overrides.selectedIndices)
+        ? allImages.filter((_, idx) => overrides.selectedIndices.includes(idx))
+        : allImages;
+
+    if (chosenImages.length === 0) {
+      showToast('请至少保留 1 张要收藏的照片', true);
+      return { ok: false, error: '未选择图片' };
     }
 
     const tags = overrides.tags
       ? overrides.tags
       : [...new Set([...(post.tags || []), ...(overrides.extraTags || [])])];
 
+    const mode = chosenImages.length > 1 ? 'group' : 'single';
     const payload = {
-      mode: 'group',
+      mode,
       title: overrides.title || post.title || '小红书组图',
       description: post.description || '',
       author: post.author || '',
@@ -184,7 +191,7 @@
       sourceType: 'xiaohongshu',
       tags,
       referer: 'https://www.xiaohongshu.com/',
-      images: post.images,
+      images: chosenImages,
     };
     if (overrides.folderId !== undefined) {
       payload.folderId = overrides.folderId;
@@ -197,7 +204,9 @@
 
     if (res?.ok) {
       showToast(
-        `已存为叠图组图「${(payload.title || '小红书').slice(0, 16)}」(${res.result.savedImageCount}P)`
+        mode === 'group'
+          ? `已存为叠图组图「${(payload.title || '小红书').slice(0, 16)}」(${res.result.savedImageCount}P)`
+          : `已保存 1 张照片「${(payload.title || '小红书').slice(0, 16)}」`
       );
     } else {
       showToast(`保存失败：${res?.error || '请启动本地 PicStack 应用'}`, true);
@@ -205,9 +214,7 @@
     return res;
   }
 
-  // Sleek Floating Button + Live Folder Picker Popover
   let fabHost = null;
-  let popoverEl = null;
   let shadowRef = null;
 
   function isNoteVisible() {
@@ -219,17 +226,60 @@
     );
   }
 
+  function renderSelectableThumbs(shadow) {
+    const post = shadow.__currentPost;
+    const selectedSet = shadow.__selectedIndices;
+    const thumbsEl = shadow.getElementById('thumbs');
+    const selCountEl = shadow.getElementById('selCount');
+    const confirmBtn = shadow.getElementById('confirmBtn');
+    const isConnected = shadow.__serverConnected;
+
+    if (!post || !post.images) return;
+    const total = post.images.length;
+    const picked = selectedSet.size;
+
+    selCountEl.textContent = `已选 ${picked} / ${total} 张（点击照片可剔除）`;
+    confirmBtn.disabled = !isConnected || picked === 0;
+    if (isConnected) {
+      confirmBtn.textContent =
+        picked === 0
+          ? '请至少选择 1 张照片'
+          : picked === 1
+            ? '保存所选 1 张照片'
+            : `存为叠图组图 (${picked}P)`;
+    }
+
+    thumbsEl.innerHTML = '';
+    post.images.forEach((img, idx) => {
+      const checked = selectedSet.has(idx);
+      const box = document.createElement('button');
+      box.type = 'button';
+      box.className = `thumb ${checked ? 'selected' : 'excluded'}`;
+      box.title = checked ? `第 ${idx + 1} 张（点击取消收藏）` : `第 ${idx + 1} 张（已排除，点击恢复）`;
+      box.innerHTML = `
+        <img src="${img.url}" loading="lazy" />
+        <span class="idx">${idx + 1}</span>
+        <span class="chk">${checked ? '✓' : '✕'}</span>
+      `;
+      box.addEventListener('click', () => {
+        if (selectedSet.has(idx)) selectedSet.delete(idx);
+        else selectedSet.add(idx);
+        renderSelectableThumbs(shadow);
+      });
+      thumbsEl.appendChild(box);
+    });
+  }
+
   async function openSavePopover() {
     if (!shadowRef) return;
-    popoverEl = shadowRef.getElementById('popover');
-    const thumbsEl = shadowRef.getElementById('thumbs');
+    const pop = shadowRef.getElementById('popover');
     const titleInput = shadowRef.getElementById('titleInput');
     const folderSelect = shadowRef.getElementById('folderSelect');
     const tagsInput = shadowRef.getElementById('tagsInput');
     const metaHint = shadowRef.getElementById('metaHint');
     const confirmBtn = shadowRef.getElementById('confirmBtn');
 
-    popoverEl.style.display = 'block';
+    pop.style.display = 'block';
     metaHint.textContent = '正在解析笔记与同步 PicStack 文件夹...';
     confirmBtn.disabled = true;
 
@@ -240,29 +290,20 @@
 
     if (!post.images || post.images.length === 0) {
       metaHint.textContent = '⚠️ 未检测到笔记图片，请先点开一篇图文笔记';
+      shadowRef.getElementById('thumbs').innerHTML = '';
+      shadowRef.getElementById('selCount').textContent = '';
       return;
     }
 
     shadowRef.__currentPost = post;
+    shadowRef.__selectedIndices = new Set(post.images.map((_, i) => i));
+    shadowRef.__serverConnected = Boolean(meta?.ok);
+
     titleInput.value = post.title || '小红书组图';
     tagsInput.value = (post.tags || []).join(' ');
-    metaHint.textContent = `解析到 ${post.images.length} 张原图${
-      post.author ? ` · ${post.author}` : ''
-    }`;
-
-    thumbsEl.innerHTML = '';
-    post.images.slice(0, 6).forEach((img, idx) => {
-      const box = document.createElement('div');
-      box.className = 'thumb';
-      box.innerHTML = `<img src="${img.url}" /><span>${idx + 1}</span>`;
-      thumbsEl.appendChild(box);
-    });
-    if (post.images.length > 6) {
-      const more = document.createElement('div');
-      more.className = 'thumb more';
-      more.textContent = `+${post.images.length - 6}`;
-      thumbsEl.appendChild(more);
-    }
+    metaHint.textContent = post.author
+      ? `作者：${post.author} · 共 ${post.images.length} 张原图`
+      : `共解析到 ${post.images.length} 张原图`;
 
     folderSelect.innerHTML = '<option value="">未分类</option>';
     if (meta?.ok) {
@@ -276,7 +317,6 @@
             : f.displayLabel || f.name;
         folderSelect.appendChild(opt);
       });
-      // Smart default: PicStack's currently focused folder -> last extension folder -> saved default -> 小红书收藏
       const preferred =
         meta.activeFolderId ||
         meta.lastExtensionFolderId ||
@@ -284,12 +324,11 @@
         folders.find((f) => f.id === 'fld_xhs' || f.name === '小红书收藏')?.id ||
         '';
       folderSelect.value = preferred;
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = `存为叠图组图 (${post.images.length}P)`;
     } else {
       metaHint.textContent = '⚠️ 未连接到 PicStack，请先打开电脑上的 PicStack App';
-      confirmBtn.disabled = true;
     }
+
+    renderSelectableThumbs(shadowRef);
   }
 
   function ensureFab() {
@@ -320,25 +359,88 @@
         .wrap { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
         .popover {
           display: none;
-          width: 324px;
-          background: rgba(26, 28, 33, 0.97);
+          width: 360px;
+          max-height: 82vh;
+          overflow-y: auto;
+          background: rgba(24, 26, 31, 0.98);
           border: 1px solid rgba(255,255,255,0.12);
           border-radius: 14px;
           padding: 13px;
           color: #ECEEF2;
-          box-shadow: 0 22px 60px rgba(0,0,0,0.65);
+          box-shadow: 0 22px 60px rgba(0,0,0,0.68);
           backdrop-filter: blur(18px);
         }
-        .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .pop-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
         .pop-title { font-size: 13px; font-weight: 600; }
         .close-x { background: transparent; border: none; color: #8E939F; cursor: pointer; font-size: 15px; padding: 2px 5px; }
         .close-x:hover { color: #fff; }
-        .meta { font-size: 11px; color: #9CA3AF; margin-bottom: 8px; }
-        .thumbs { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
-        .thumb { position: relative; width: 44px; height: 54px; border-radius: 5px; overflow: hidden; flex-shrink: 0; background: #141518; border: 1px solid rgba(255,255,255,0.1); }
-        .thumb img { width: 100%; height: 100%; object-fit: cover; }
-        .thumb span { position: absolute; right: 2px; bottom: 2px; font-size: 9px; background: rgba(0,0,0,0.72); color: #fff; padding: 0 3px; border-radius: 3px; }
-        .thumb.more { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9CA3AF; }
+        .meta { font-size: 11px; color: #8E939F; margin-bottom: 8px; }
+        .sel-bar {
+          display: flex; align-items: center; justify-content: space-between;
+          margin-bottom: 7px; gap: 6px;
+        }
+        .sel-count { font-size: 11px; color: #D4D7DF; }
+        .sel-actions { display: flex; gap: 4px; }
+        .link-btn {
+          border: 1px solid rgba(255,255,255,0.1);
+          background: rgba(255,255,255,0.06);
+          color: #C9CDD6;
+          border-radius: 5px;
+          padding: 2px 7px;
+          font-size: 10.5px;
+          cursor: pointer;
+        }
+        .link-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
+        .thumbs {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 6px;
+          max-height: 210px;
+          overflow-y: auto;
+          margin-bottom: 10px;
+          padding: 2px;
+        }
+        .thumb {
+          position: relative;
+          aspect-ratio: 3 / 4;
+          border-radius: 6px;
+          overflow: hidden;
+          background: #141518;
+          border: 2px solid transparent;
+          padding: 0;
+          cursor: pointer;
+          transition: opacity 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+        }
+        .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .thumb.selected {
+          border-color: #0A84FF;
+          opacity: 1;
+        }
+        .thumb.excluded {
+          border-color: rgba(255,255,255,0.08);
+          opacity: 0.34;
+          filter: grayscale(0.75);
+        }
+        .thumb:hover { transform: scale(1.02); }
+        .thumb .idx {
+          position: absolute; left: 3px; bottom: 3px;
+          font-size: 9.5px; font-weight: 600;
+          background: rgba(0,0,0,0.72); color: #fff;
+          padding: 1px 4px; border-radius: 3px;
+        }
+        .thumb .chk {
+          position: absolute; right: 3px; top: 3px;
+          width: 17px; height: 17px; border-radius: 999px;
+          display: flex; align-items: center; justify-content: center;
+          font-size: 10px; font-weight: 700; color: #fff;
+          background: #0A84FF;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+        }
+        .thumb.excluded .chk {
+          background: rgba(24,26,31,0.88);
+          color: #9CA3AF;
+          border: 1px solid rgba(255,255,255,0.22);
+        }
         .field { margin-bottom: 8px; }
         .field label { display: block; font-size: 11px; color: #8E939F; margin-bottom: 4px; }
         .input, .select {
@@ -359,7 +461,7 @@
           background: #0A84FF; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
         }
         .confirm-btn:hover { background: #0071E3; }
-        .confirm-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .confirm-btn:disabled { opacity: 0.45; cursor: not-allowed; }
         .fab {
           display: flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
           border: 1px solid rgba(255,255,255,0.16); background: #1D1F25; color: #fff;
@@ -377,6 +479,15 @@
             <button class="close-x" id="closePop">✕</button>
           </div>
           <div class="meta" id="metaHint">正在解析...</div>
+
+          <div class="sel-bar">
+            <span class="sel-count" id="selCount"></span>
+            <div class="sel-actions">
+              <button type="button" class="link-btn" id="selectAllBtn">全选</button>
+              <button type="button" class="link-btn" id="invertSelBtn">反选</button>
+            </div>
+          </div>
+
           <div class="thumbs" id="thumbs"></div>
 
           <div class="field">
@@ -423,6 +534,8 @@
     const newFolderRow = shadow.getElementById('newFolderRow');
     const newFolderInput = shadow.getElementById('newFolderInput');
     const createFolderBtn = shadow.getElementById('createFolderBtn');
+    const selectAllBtn = shadow.getElementById('selectAllBtn');
+    const invertSelBtn = shadow.getElementById('invertSelBtn');
     const confirmBtn = shadow.getElementById('confirmBtn');
 
     openBtn.addEventListener('click', () => {
@@ -435,6 +548,22 @@
 
     closePop.addEventListener('click', () => {
       pop.style.display = 'none';
+    });
+
+    selectAllBtn.addEventListener('click', () => {
+      if (!shadow.__currentPost?.images) return;
+      shadow.__selectedIndices = new Set(shadow.__currentPost.images.map((_, i) => i));
+      renderSelectableThumbs(shadow);
+    });
+
+    invertSelBtn.addEventListener('click', () => {
+      if (!shadow.__currentPost?.images) return;
+      const next = new Set();
+      shadow.__currentPost.images.forEach((_, i) => {
+        if (!shadow.__selectedIndices.has(i)) next.add(i);
+      });
+      shadow.__selectedIndices = next;
+      renderSelectableThumbs(shadow);
     });
 
     toggleNewFolder.addEventListener('click', () => {
@@ -467,8 +596,12 @@
     });
 
     confirmBtn.addEventListener('click', async () => {
+      const post = shadow.__currentPost;
+      const pickedIndices = [...(shadow.__selectedIndices || [])].sort((a, b) => a - b);
+      if (!post || pickedIndices.length === 0) return;
+
       confirmBtn.disabled = true;
-      confirmBtn.textContent = '正在下载并保存组图...';
+      confirmBtn.textContent = `正在保存所选 ${pickedIndices.length} 张...`;
       try {
         const tags = shadow
           .getElementById('tagsInput')
@@ -476,8 +609,10 @@
           .map((s) => s.trim().replace(/^#+/, ''))
           .filter(Boolean);
 
+        const selectedImages = pickedIndices.map((i) => post.images[i]).filter(Boolean);
         const res = await saveCurrentPost({
-          preExtracted: shadow.__currentPost,
+          preExtracted: post,
+          selectedImages,
           title: shadow.getElementById('titleInput').value.trim(),
           folderId: folderSelect.value || null,
           tags,
@@ -486,8 +621,7 @@
           pop.style.display = 'none';
         }
       } finally {
-        confirmBtn.disabled = false;
-        confirmBtn.textContent = '存为叠图组图';
+        renderSelectableThumbs(shadow);
       }
     });
 

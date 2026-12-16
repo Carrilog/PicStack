@@ -3,6 +3,10 @@ const openAppBtn = document.getElementById('openAppBtn');
 const xhsCard = document.getElementById('xhsCard');
 const xhsPostTitle = document.getElementById('xhsPostTitle');
 const xhsMeta = document.getElementById('xhsMeta');
+const xhsSelActions = document.getElementById('xhsSelActions');
+const xhsSelectAllBtn = document.getElementById('xhsSelectAllBtn');
+const xhsInvertBtn = document.getElementById('xhsInvertBtn');
+const xhsGrid = document.getElementById('xhsGrid');
 const saveXhsBtn = document.getElementById('saveXhsBtn');
 const batchBtn = document.getElementById('batchBtn');
 const folderSelect = document.getElementById('folderSelect');
@@ -14,6 +18,43 @@ const feedback = document.getElementById('feedback');
 
 let currentTab = null;
 let serverUrl = 'http://127.0.0.1:41600';
+let xhsPostData = null;
+let xhsSelectedIndices = new Set();
+
+function renderXhsGrid() {
+  if (!xhsPostData || !xhsPostData.images?.length) return;
+  const total = xhsPostData.images.length;
+  const picked = xhsSelectedIndices.size;
+
+  xhsMeta.textContent = `已选 ${picked}/${total} 张（点击照片可剔除）`;
+  saveXhsBtn.disabled = picked === 0;
+  saveXhsBtn.textContent =
+    picked === 0
+      ? '请至少选择 1 张照片'
+      : picked === 1
+        ? '保存所选 1 张照片'
+        : `一键存为叠图组图 (${picked}P)`;
+
+  xhsGrid.innerHTML = '';
+  xhsPostData.images.forEach((img, idx) => {
+    const checked = xhsSelectedIndices.has(idx);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `xhs-thumb ${checked ? '' : 'excluded'}`;
+    btn.title = checked ? `第 ${idx + 1} 张（点击不收藏）` : `第 ${idx + 1} 张（已排除，点击恢复）`;
+    btn.innerHTML = `
+      <img src="${img.url}" loading="lazy" />
+      <span class="idx">${idx + 1}</span>
+      <span class="chk">${checked ? '✓' : '✕'}</span>
+    `;
+    btn.addEventListener('click', () => {
+      if (xhsSelectedIndices.has(idx)) xhsSelectedIndices.delete(idx);
+      else xhsSelectedIndices.add(idx);
+      renderXhsGrid();
+    });
+    xhsGrid.appendChild(btn);
+  });
+}
 
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -84,11 +125,12 @@ async function init() {
       });
       if (preview?.ok && preview.data?.images?.length > 0) {
         const d = preview.data;
+        xhsPostData = d;
+        xhsSelectedIndices = new Set(d.images.map((_, i) => i));
         xhsPostTitle.textContent = (d.title || '小红书笔记').slice(0, 26);
-        xhsMeta.textContent = `解析到 ${d.images.length} 张原图${
-          d.author ? ` · 作者 ${d.author}` : ''
-        }${d.tags?.length ? ` · #${d.tags.slice(0, 3).join(' #')}` : ''}`;
-        saveXhsBtn.textContent = `一键存为叠图组图 (${d.images.length}P)`;
+        xhsSelActions.style.display = 'flex';
+        xhsGrid.style.display = 'grid';
+        renderXhsGrid();
       } else {
         xhsMeta.textContent = '请先点开一篇小红书图文笔记再点击采集';
       }
@@ -121,10 +163,31 @@ tagsInput.addEventListener('change', () => {
   chrome.storage.sync.set({ defaultTags: tagsInput.value.trim() });
 });
 
+xhsSelectAllBtn.addEventListener('click', () => {
+  if (!xhsPostData?.images) return;
+  xhsSelectedIndices = new Set(xhsPostData.images.map((_, i) => i));
+  renderXhsGrid();
+});
+
+xhsInvertBtn.addEventListener('click', () => {
+  if (!xhsPostData?.images) return;
+  const next = new Set();
+  xhsPostData.images.forEach((_, i) => {
+    if (!xhsSelectedIndices.has(i)) next.add(i);
+  });
+  xhsSelectedIndices = next;
+  renderXhsGrid();
+});
+
 saveXhsBtn.addEventListener('click', async () => {
   if (!currentTab?.id) return;
+  const pickedIndices = [...xhsSelectedIndices].sort((a, b) => a - b);
+  if (xhsPostData && pickedIndices.length === 0) {
+    feedback.textContent = '请至少选择 1 张照片';
+    return;
+  }
   saveXhsBtn.disabled = true;
-  feedback.textContent = '正在将小红书帖子存为叠图组图...';
+  feedback.textContent = `正在保存所选 ${pickedIndices.length || ''} 张照片...`;
   try {
     const extraTags = tagsInput.value
       .split(/[,，\s]+/)
@@ -135,17 +198,18 @@ saveXhsBtn.addEventListener('click', async () => {
       overrides: {
         folderId: folderSelect.value || null,
         extraTags,
+        ...(xhsPostData ? { selectedIndices: pickedIndices } : {}),
       },
     });
     if (res?.ok) {
-      feedback.textContent = `✅ 已成功保存 ${res.result.savedImageCount} 张为叠图组图！`;
+      feedback.textContent = `✅ 已成功保存 ${res.result.savedImageCount} 张照片！`;
     } else {
       feedback.textContent = `❌ ${res?.error || '保存失败'}`;
     }
   } catch (err) {
     feedback.textContent = `❌ ${err.message}`;
   } finally {
-    saveXhsBtn.disabled = false;
+    saveXhsBtn.disabled = xhsPostData ? xhsSelectedIndices.size === 0 : false;
   }
 });
 
