@@ -7,6 +7,7 @@ const xhsSelActions = document.getElementById('xhsSelActions');
 const xhsSelectAllBtn = document.getElementById('xhsSelectAllBtn');
 const xhsInvertBtn = document.getElementById('xhsInvertBtn');
 const xhsGrid = document.getElementById('xhsGrid');
+const xhsModeToggle = document.getElementById('xhsModeToggle');
 const saveXhsBtn = document.getElementById('saveXhsBtn');
 const batchBtn = document.getElementById('batchBtn');
 const folderSelect = document.getElementById('folderSelect');
@@ -20,6 +21,7 @@ let currentTab = null;
 let serverUrl = 'http://127.0.0.1:41600';
 let xhsPostData = null;
 let xhsSelectedIndices = new Set();
+let xhsSaveMode = 'group';
 
 function renderXhsGrid() {
   if (!xhsPostData || !xhsPostData.images?.length) return;
@@ -33,7 +35,13 @@ function renderXhsGrid() {
       ? '请至少选择 1 张照片'
       : picked === 1
         ? '保存所选 1 张照片'
-        : `一键存为叠图组图 (${picked}P)`;
+        : xhsSaveMode === 'single'
+          ? `批量存为 ${picked} 张单图`
+          : `一键存为叠图组图 (${picked}P)`;
+
+  xhsModeToggle.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === xhsSaveMode);
+  });
 
   xhsGrid.innerHTML = '';
   xhsPostData.images.forEach((img, idx) => {
@@ -64,8 +72,10 @@ async function init() {
     serverUrl: 'http://127.0.0.1:41600',
     defaultFolderId: '',
     defaultTags: '',
+    defaultSaveMode: 'group',
   });
   serverUrl = stored.serverUrl;
+  xhsSaveMode = stored.defaultSaveMode === 'single' ? 'single' : 'group';
   serverUrlInput.value = stored.serverUrl;
   tagsInput.value = stored.defaultTags || '';
 
@@ -130,6 +140,7 @@ async function init() {
         xhsPostTitle.textContent = (d.title || '小红书笔记').slice(0, 26);
         xhsSelActions.style.display = 'flex';
         xhsGrid.style.display = 'grid';
+        xhsModeToggle.style.display = 'grid';
         renderXhsGrid();
       } else {
         xhsMeta.textContent = '请先点开一篇小红书图文笔记再点击采集';
@@ -179,6 +190,14 @@ xhsInvertBtn.addEventListener('click', () => {
   renderXhsGrid();
 });
 
+xhsModeToggle.querySelectorAll('.mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    xhsSaveMode = btn.dataset.mode === 'single' ? 'single' : 'group';
+    chrome.storage.sync.set({ defaultSaveMode: xhsSaveMode });
+    renderXhsGrid();
+  });
+});
+
 saveXhsBtn.addEventListener('click', async () => {
   if (!currentTab?.id) return;
   const pickedIndices = [...xhsSelectedIndices].sort((a, b) => a - b);
@@ -196,6 +215,7 @@ saveXhsBtn.addEventListener('click', async () => {
     const res = await chrome.tabs.sendMessage(currentTab.id, {
       type: 'PICSTACK_CAPTURE_XHS',
       overrides: {
+        mode: xhsSaveMode,
         folderId: folderSelect.value || null,
         extraTags,
         ...(xhsPostData ? { selectedIndices: pickedIndices } : {}),

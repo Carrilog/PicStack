@@ -295,8 +295,8 @@
 
         <div class="footer">
           <div class="mode-toggle">
-            <button class="mode-btn active" data-mode="group">打包存为叠图组图</button>
-            <button class="mode-btn" data-mode="single">存为散图</button>
+            <button class="mode-btn active" data-mode="group">存为叠图组图</button>
+            <button class="mode-btn" data-mode="single">批量存为单图</button>
           </div>
           <input class="field" id="titleInput" style="width:170px" placeholder="组图标题" />
           <select class="field" id="folderSelect" style="width:165px">
@@ -359,6 +359,13 @@
       if (res.config?.defaultTags) {
         tagsInput.value = res.config.defaultTags;
       }
+      if (res.config?.defaultSaveMode === 'single' || res.config?.defaultSaveMode === 'group') {
+        mode = res.config.defaultSaveMode;
+        shadow.querySelectorAll('.mode-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.mode === mode);
+        });
+        updateHeader();
+      }
     })
     .catch(() => {});
 
@@ -387,8 +394,10 @@
     submitBtn.disabled = selectedUrls.size === 0;
     submitBtn.textContent =
       mode === 'group' && selectedUrls.size > 1
-        ? `打包存为叠图组图 (${selectedUrls.size}P)`
-        : `保存 ${selectedUrls.size} 张图片`;
+        ? `存为叠图组图 (${selectedUrls.size}P)`
+        : selectedUrls.size > 1
+          ? `批量存为 ${selectedUrls.size} 张单图`
+          : `保存 ${selectedUrls.size} 张图片`;
   }
 
   function renderGrid(autoSelect = false) {
@@ -453,6 +462,7 @@
   shadow.querySelectorAll('.mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       mode = btn.dataset.mode;
+      chrome.storage.sync.set({ defaultSaveMode: mode });
       shadow.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       updateHeader();

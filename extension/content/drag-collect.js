@@ -156,8 +156,9 @@
             <option value="">未分类</option>
           </select>
           <div class="zone" id="singleZone">拖放 · 存为单图</div>
-          <div class="zone" id="basketZone">拖放 · 加入组图篮 (<span id="basketCount">0</span>)</div>
-          <button class="btn" id="saveBasketBtn" style="display:none">存为叠图组图</button>
+          <div class="zone" id="basketZone">拖放 · 加入暂存篮 (<span id="basketCount">0</span>)</div>
+          <button class="btn" id="saveBasketBtn" style="display:none">存为组图</button>
+          <button class="btn ghost" id="saveSinglesBtn" style="display:none">批量存单图</button>
           <button class="btn ghost" id="clearBasketBtn" style="display:none">清空</button>
         </div>
       </div>
@@ -169,12 +170,15 @@
     const basketZone = shadow.getElementById('basketZone');
     const basketCount = shadow.getElementById('basketCount');
     const saveBasketBtn = shadow.getElementById('saveBasketBtn');
+    const saveSinglesBtn = shadow.getElementById('saveSinglesBtn');
     const clearBasketBtn = shadow.getElementById('clearBasketBtn');
 
     function syncBasketUI() {
       basketCount.textContent = String(basket.length);
       const has = basket.length > 0;
       saveBasketBtn.style.display = has ? 'inline-block' : 'none';
+      saveBasketBtn.textContent = basket.length > 1 ? `存为组图 (${basket.length}P)` : '保存图片';
+      saveSinglesBtn.style.display = basket.length > 1 ? 'inline-block' : 'none';
       clearBasketBtn.style.display = has ? 'inline-block' : 'none';
       basketStrip.style.display = has ? 'flex' : 'none';
       basketStrip.innerHTML = '';
@@ -233,26 +237,41 @@
       syncBasketUI();
     });
 
-    saveBasketBtn.addEventListener('click', async () => {
+    async function flushBasket(mode) {
       if (basket.length === 0) return;
       const items = [...basket];
-      saveBasketBtn.textContent = '保存中...';
-      await chrome.runtime.sendMessage({
-        type: 'PICSTACK_INGEST',
-        payload: {
-          mode: items.length > 1 ? 'group' : 'single',
-          title: `${(document.title || '网页组图').slice(0, 32)} (${items.length}P)`,
-          folderId: folderSelectEl.value || null,
-          sourceUrl: location.href,
-          sourceType: 'web',
-          referer: location.href,
-          images: items.map((url, idx) => ({ url, originalName: `stack-${idx + 1}.jpg` })),
-        },
-      });
-      basket = [];
-      saveBasketBtn.textContent = '存为叠图组图';
-      syncBasketUI();
-    });
+      const activeBtn = mode === 'single' ? saveSinglesBtn : saveBasketBtn;
+      const prevLabel = activeBtn.textContent;
+      activeBtn.textContent = '保存中...';
+      saveBasketBtn.disabled = true;
+      saveSinglesBtn.disabled = true;
+      try {
+        await chrome.runtime.sendMessage({
+          type: 'PICSTACK_INGEST',
+          payload: {
+            mode: mode === 'single' || items.length <= 1 ? 'single' : 'group',
+            title:
+              mode === 'single'
+                ? (document.title || '网页图片').slice(0, 32)
+                : `${(document.title || '网页组图').slice(0, 32)} (${items.length}P)`,
+            folderId: folderSelectEl.value || null,
+            sourceUrl: location.href,
+            sourceType: 'web',
+            referer: location.href,
+            images: items.map((url, idx) => ({ url, originalName: `stack-${idx + 1}.jpg` })),
+          },
+        });
+        basket = [];
+      } finally {
+        saveBasketBtn.disabled = false;
+        saveSinglesBtn.disabled = false;
+        activeBtn.textContent = prevLabel;
+        syncBasketUI();
+      }
+    }
+
+    saveBasketBtn.addEventListener('click', () => void flushBasket('group'));
+    saveSinglesBtn.addEventListener('click', () => void flushBasket('single'));
 
     clearBasketBtn.addEventListener('click', () => {
       basket = [];

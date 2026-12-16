@@ -5,12 +5,14 @@ async function getConfig() {
     serverUrl: DEFAULT_SERVER,
     defaultFolderId: '',
     defaultTags: '',
+    defaultSaveMode: 'group',
     dragCollectEnabled: true,
   });
   return {
     serverUrl: (data.serverUrl || DEFAULT_SERVER).replace(/\/+$/, ''),
     defaultFolderId: data.defaultFolderId || '',
     defaultTags: data.defaultTags || '',
+    defaultSaveMode: data.defaultSaveMode === 'single' ? 'single' : 'group',
     dragCollectEnabled: data.dragCollectEnabled !== false,
   };
 }
@@ -335,9 +337,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         showNotification(
           'PicStack 收藏成功',
-          msg.payload.mode === 'group'
-            ? `已保存叠图组图「${msg.payload.title || '组图'}」（${res.savedImageCount} 张）`
-            : `已保存 ${res.savedImageCount} 张图片`
+          msg.payload.mode === 'group' && res.savedImageCount > 1
+            ? `已存为叠图组图「${msg.payload.title || '组图'}」（${res.savedImageCount} 张）`
+            : res.savedImageCount > 1
+              ? `已批量保存 ${res.savedImageCount} 张单图`
+              : `已保存 ${res.savedImageCount} 张图片`
         );
         sendResponse({ ok: true, result: res });
       } else if (msg.type === 'PICSTACK_READ_XHS_STATE') {

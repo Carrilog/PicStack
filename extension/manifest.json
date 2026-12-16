@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PicStack 叠图助手 — 小红书组图与网页批量收藏",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "将小红书帖子一键存为叠图组图，支持任意网页批量抓图、拖拽暂存组图、右键收藏与自动打标签，实时同步至 PicStack 与手机端。",
   "icons": {
     "16": "icons/icon-16.png",

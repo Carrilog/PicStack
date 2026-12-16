@@ -181,7 +181,9 @@
       ? overrides.tags
       : [...new Set([...(post.tags || []), ...(overrides.extraTags || [])])];
 
-    const mode = chosenImages.length > 1 ? 'group' : 'single';
+    const requestedMode = overrides.mode === 'single' ? 'single' : 'group';
+    const mode =
+      requestedMode === 'single' || chosenImages.length <= 1 ? 'single' : 'group';
     const payload = {
       mode,
       title: overrides.title || post.title || '小红书组图',
@@ -206,7 +208,9 @@
       showToast(
         mode === 'group'
           ? `已存为叠图组图「${(payload.title || '小红书').slice(0, 16)}」(${res.result.savedImageCount}P)`
-          : `已保存 1 张照片「${(payload.title || '小红书').slice(0, 16)}」`
+          : res.result.savedImageCount > 1
+            ? `已批量保存 ${res.result.savedImageCount} 张单图`
+            : `已保存 1 张照片「${(payload.title || '小红书').slice(0, 16)}」`
       );
     } else {
       showToast(`保存失败：${res?.error || '请启动本地 PicStack 应用'}`, true);
@@ -237,6 +241,7 @@
     if (!post || !post.images) return;
     const total = post.images.length;
     const picked = selectedSet.size;
+    const saveMode = shadow.__saveMode === 'single' ? 'single' : 'group';
 
     selCountEl.textContent = `已选 ${picked} / ${total} 张（点击照片可剔除）`;
     confirmBtn.disabled = !isConnected || picked === 0;
@@ -246,8 +251,14 @@
           ? '请至少选择 1 张照片'
           : picked === 1
             ? '保存所选 1 张照片'
-            : `存为叠图组图 (${picked}P)`;
+            : saveMode === 'single'
+              ? `批量存为 ${picked} 张单图`
+              : `存为叠图组图 (${picked}P)`;
     }
+
+    shadow.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mode === saveMode);
+    });
 
     thumbsEl.innerHTML = '';
     post.images.forEach((img, idx) => {
@@ -298,6 +309,7 @@
     shadowRef.__currentPost = post;
     shadowRef.__selectedIndices = new Set(post.images.map((_, i) => i));
     shadowRef.__serverConnected = Boolean(meta?.ok);
+    shadowRef.__saveMode = meta?.config?.defaultSaveMode === 'single' ? 'single' : 'group';
 
     titleInput.value = post.title || '小红书组图';
     tagsInput.value = (post.tags || []).join(' ');
@@ -456,6 +468,32 @@
         }
         .mini-btn:hover { background: rgba(255,255,255,0.14); color: #fff; }
         .new-folder-row { display: none; gap: 6px; margin-top: 6px; }
+        .mode-toggle {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 4px;
+          padding: 3px;
+          border-radius: 8px;
+          background: #141518;
+          border: 1px solid rgba(255,255,255,0.09);
+        }
+        .mode-btn {
+          height: 26px;
+          border: none;
+          border-radius: 6px;
+          background: transparent;
+          color: #9CA3AF;
+          font-size: 11.5px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: background 0.14s ease, color 0.14s ease;
+        }
+        .mode-btn:hover { color: #fff; }
+        .mode-btn.active {
+          background: rgba(255,255,255,0.14);
+          color: #fff;
+          font-weight: 600;
+        }
         .confirm-btn {
           width: 100%; height: 34px; border: none; border-radius: 8px; margin-top: 4px;
           background: #0A84FF; color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
@@ -489,6 +527,14 @@
           </div>
 
           <div class="thumbs" id="thumbs"></div>
+
+          <div class="field">
+            <label>保存方式</label>
+            <div class="mode-toggle">
+              <button type="button" class="mode-btn active" data-mode="group">存为叠图组图</button>
+              <button type="button" class="mode-btn" data-mode="single">批量存为单图</button>
+            </div>
+          </div>
 
           <div class="field">
             <label>保存到文件夹</label>
@@ -556,6 +602,14 @@
       renderSelectableThumbs(shadow);
     });
 
+    shadow.querySelectorAll('.mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        shadow.__saveMode = btn.dataset.mode === 'single' ? 'single' : 'group';
+        chrome.storage.sync.set({ defaultSaveMode: shadow.__saveMode });
+        renderSelectableThumbs(shadow);
+      });
+    });
+
     invertSelBtn.addEventListener('click', () => {
       if (!shadow.__currentPost?.images) return;
       const next = new Set();
@@ -613,6 +667,7 @@
         const res = await saveCurrentPost({
           preExtracted: post,
           selectedImages,
+          mode: shadow.__saveMode === 'single' ? 'single' : 'group',
           title: shadow.getElementById('titleInput').value.trim(),
           folderId: folderSelect.value || null,
           tags,
