@@ -1,6 +1,7 @@
 const connStatus = document.getElementById('connStatus');
 const openAppBtn = document.getElementById('openAppBtn');
 const xhsCard = document.getElementById('xhsCard');
+const platformBadge = document.getElementById('platformBadge');
 const xhsPostTitle = document.getElementById('xhsPostTitle');
 const xhsMeta = document.getElementById('xhsMeta');
 const xhsSelActions = document.getElementById('xhsSelActions');
@@ -19,6 +20,7 @@ const feedback = document.getElementById('feedback');
 
 let currentTab = null;
 let serverUrl = 'http://127.0.0.1:41600';
+let activePlatform = null; // 'xiaohongshu' | 'instagram'
 let xhsPostData = null;
 let xhsSelectedIndices = new Set();
 let xhsSaveMode = 'group';
@@ -126,27 +128,46 @@ async function init() {
     connStatus.className = 'status-line err';
   }
 
-  // Auto-detect Xiaohongshu tab
-  if (tab?.url && tab.url.includes('xiaohongshu.com')) {
+  // Auto-detect Xiaohongshu or Instagram tab
+  const isXhs = Boolean(tab?.url && tab.url.includes('xiaohongshu.com'));
+  const isIg = Boolean(tab?.url && tab.url.includes('instagram.com'));
+
+  if (isXhs || isIg) {
+    activePlatform = isIg ? 'instagram' : 'xiaohongshu';
     xhsCard.style.display = 'block';
+    if (isIg) {
+      xhsCard.classList.add('ig-card');
+      platformBadge.textContent = 'Instagram';
+      platformBadge.classList.add('ig-badge');
+      xhsPostTitle.textContent = '检测到 Instagram 帖子';
+    } else {
+      xhsCard.classList.remove('ig-card');
+      platformBadge.textContent = '小红书';
+      platformBadge.classList.remove('ig-badge');
+    }
+
     try {
       const preview = await chrome.tabs.sendMessage(tab.id, {
-        type: 'PICSTACK_PREVIEW_XHS',
+        type: isIg ? 'PICSTACK_PREVIEW_IG' : 'PICSTACK_PREVIEW_XHS',
       });
       if (preview?.ok && preview.data?.images?.length > 0) {
         const d = preview.data;
         xhsPostData = d;
         xhsSelectedIndices = new Set(d.images.map((_, i) => i));
-        xhsPostTitle.textContent = (d.title || '小红书笔记').slice(0, 26);
+        xhsPostTitle.textContent = (
+          d.title || (isIg ? 'Instagram 帖子' : '小红书笔记')
+        ).slice(0, 26);
         xhsSelActions.style.display = 'flex';
         xhsGrid.style.display = 'grid';
         xhsModeToggle.style.display = 'grid';
         renderXhsGrid();
       } else {
-        xhsMeta.textContent = '请先点开一篇小红书图文笔记再点击采集';
+        xhsMeta.textContent = isIg
+          ? '请先点开一篇 Instagram 帖子，或直接点帖子右上角「叠图」'
+          : '请先点开一篇小红书图文笔记再点击采集';
       }
     } catch {
-      xhsMeta.textContent = '刷新页面或点开一篇图文笔记即可采集';
+      xhsMeta.textContent = '请先刷新当前页面（⌘+R）后再试';
     }
   }
 }
@@ -213,7 +234,7 @@ saveXhsBtn.addEventListener('click', async () => {
       .map((s) => s.trim())
       .filter(Boolean);
     const res = await chrome.tabs.sendMessage(currentTab.id, {
-      type: 'PICSTACK_CAPTURE_XHS',
+      type: activePlatform === 'instagram' ? 'PICSTACK_CAPTURE_IG' : 'PICSTACK_CAPTURE_XHS',
       overrides: {
         mode: xhsSaveMode,
         folderId: folderSelect.value || null,

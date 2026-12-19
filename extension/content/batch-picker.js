@@ -487,13 +487,16 @@
         .map((s) => s.trim())
         .filter(Boolean);
 
+      const isXhs = location.hostname.includes('xiaohongshu.com');
+      const isIg = location.hostname.includes('instagram.com');
       const res = await chrome.runtime.sendMessage({
         type: 'PICSTACK_INGEST',
         payload: {
           mode: mode === 'group' && urls.length > 1 ? 'group' : 'single',
           title: titleInput.value.trim() || document.title || '网页采集',
           sourceUrl: location.href,
-          sourceType: location.hostname.includes('xiaohongshu.com') ? 'xiaohongshu' : 'web',
+          sourceType: isXhs ? 'xiaohongshu' : isIg ? 'instagram' : 'web',
+          preferBrowserFetch: isIg,
           folderId: folderSelect.value || null,
           tags,
           referer: location.href,

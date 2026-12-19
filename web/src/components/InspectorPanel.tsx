@@ -391,7 +391,11 @@ export const InspectorPanel: React.FC = () => {
                 ? singleAsset.author
                   ? `小红书 · ${singleAsset.author}`
                   : '小红书原帖'
-                : '来源链接'}
+                : singleAsset.sourceType === 'instagram'
+                  ? singleAsset.author
+                    ? `Instagram · ${singleAsset.author}`
+                    : 'Instagram 原帖'
+                  : '来源链接'}
             </span>
             <ExternalLink className="h-3 w-3" />
           </a>

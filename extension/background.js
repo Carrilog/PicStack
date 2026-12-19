@@ -73,7 +73,48 @@ async function fetchImageAsDataUrl(url) {
   return `data:${mime};base64,${btoa(binary)}`;
 }
 
+async function hydrateImagesInBrowser(images) {
+  const results = new Array(images.length);
+  const concurrency = 4;
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < images.length) {
+      const idx = cursor++;
+      const item = images[idx];
+      const obj = typeof item === 'object' ? item : { url: item };
+      if (obj.dataUrl) {
+        results[idx] = obj;
+        continue;
+      }
+      try {
+        const dataUrl = await fetchImageAsDataUrl(obj.url);
+        results[idx] = { ...obj, dataUrl };
+      } catch {
+        // Keep original URL so server can still try direct download if browser fetch blocked
+        results[idx] = obj;
+      }
+    }
+  }
+
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, images.length) }, () => worker())
+  );
+  return results.filter(Boolean);
+}
+
 async function ingestToServer(payload) {
+  const shouldUseBrowserFirst =
+    Boolean(payload.preferBrowserFetch) || payload.sourceType === 'instagram';
+
+  if (shouldUseBrowserFirst && Array.isArray(payload.images) && payload.images.length > 0) {
+    const hydrated = await hydrateImagesInBrowser(payload.images);
+    return await fetchJson('/api/v1/ingest', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, images: hydrated }),
+    });
+  }
+
   try {
     return await fetchJson('/api/v1/ingest', {
       method: 'POST',
@@ -83,27 +124,12 @@ async function ingestToServer(payload) {
     if (!Array.isArray(payload.images) || payload.images.length === 0) {
       throw firstErr;
     }
-    const hydrated = [];
-    for (const item of payload.images) {
-      const url = typeof item === 'string' ? item : item.url;
-      if (item.dataUrl) {
-        hydrated.push(item);
-        continue;
-      }
-      try {
-        const dataUrl = await fetchImageAsDataUrl(url);
-        hydrated.push({
-          ...(typeof item === 'object' ? item : { url }),
-          dataUrl,
-        });
-      } catch {
-        // skip
-      }
-    }
-    if (hydrated.length === 0) throw firstErr;
+    const hydrated = await hydrateImagesInBrowser(payload.images);
+    const withData = hydrated.filter((i) => i.dataUrl);
+    if (withData.length === 0) throw firstErr;
     return await fetchJson('/api/v1/ingest', {
       method: 'POST',
-      body: JSON.stringify({ ...payload, images: hydrated }),
+      body: JSON.stringify({ ...payload, images: withData }),
     });
   }
 }
@@ -167,9 +193,15 @@ async function rebuildContextMenus() {
     });
     chrome.contextMenus.create({
       id: 'picstack-save-xhs',
-      title: 'PicStack：采集本篇小红书帖子为叠图组图…',
+      title: 'PicStack：采集本篇小红书帖子（可选组图 / 单图）…',
       contexts: ['page', 'image'],
       documentUrlPatterns: ['https://www.xiaohongshu.com/*', 'https://xiaohongshu.com/*'],
+    });
+    chrome.contextMenus.create({
+      id: 'picstack-save-ig',
+      title: 'PicStack：采集当前 Instagram 帖子（可选组图 / 单图）…',
+      contexts: ['page', 'image'],
+      documentUrlPatterns: ['https://www.instagram.com/*', 'https://instagram.com/*'],
     });
   });
 }
@@ -269,11 +301,16 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
         const chosen = String(info.menuItemId).slice('picstack-save-folder:'.length);
         folderId = chosen === '__none__' ? null : chosen;
       }
+      const isIg =
+        (info.pageUrl || tab.url || '').includes('instagram.com') ||
+        info.srcUrl.includes('cdninstagram.com') ||
+        info.srcUrl.includes('fbcdn.net');
       const res = await ingestToServer({
         mode: 'single',
         title: tab.title || '网页图片',
         sourceUrl: info.pageUrl || tab.url || '',
-        sourceType: 'web',
+        sourceType: isIg ? 'instagram' : 'web',
+        preferBrowserFetch: isIg,
         folderId,
         tags: cfg.defaultTags ? cfg.defaultTags.split(/[,，\s]+/).filter(Boolean) : [],
         referer: info.pageUrl || tab.url || '',
@@ -287,6 +324,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     await openBatchPickerInTab(tab.id);
   } else if (info.menuItemId === 'picstack-save-xhs') {
     chrome.tabs.sendMessage(tab.id, { type: 'PICSTACK_OPEN_XHS_DIALOG' }).catch(() => {});
+  } else if (info.menuItemId === 'picstack-save-ig') {
+    chrome.tabs.sendMessage(tab.id, { type: 'PICSTACK_OPEN_IG_DIALOG' }).catch(() => {});
   }
 });
 

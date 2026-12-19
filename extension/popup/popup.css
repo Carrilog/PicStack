@@ -90,6 +90,11 @@ body {
   background: linear-gradient(180deg, rgba(255, 36, 66, 0.12) 0%, #202226 100%);
 }
 
+.xhs-card.ig-card {
+  border-color: rgba(221, 42, 123, 0.38);
+  background: linear-gradient(180deg, rgba(221, 42, 123, 0.13) 0%, #202226 100%);
+}
+
 .card-title {
   display: flex;
   align-items: center;
@@ -106,6 +111,10 @@ body {
   padding: 1px 6px;
   border-radius: 4px;
   flex-shrink: 0;
+}
+
+.xhs-badge.ig-badge {
+  background: linear-gradient(135deg, #f58529, #dd2a7b 55%, #8134af);
 }
 
 .xhs-meta-row {

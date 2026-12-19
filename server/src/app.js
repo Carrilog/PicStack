@@ -540,7 +540,9 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
             String(title || '').trim() ||
             (sourceType === 'xiaohongshu'
               ? `小红书组图 (${savedList.length}P)`
-              : `网页组图 (${savedList.length}P)`),
+              : sourceType === 'instagram'
+                ? `Instagram 组图 (${savedList.length}P)`
+                : `网页组图 (${savedList.length}P)`),
           description: String(description || '').trim(),
           folderId: resolvedFolderId,
           sourceUrl: String(sourceUrl || '').trim(),

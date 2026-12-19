@@ -19,6 +19,13 @@ function guessReferer(urlStr, explicitReferer) {
     ) {
       return 'https://www.xiaohongshu.com/';
     }
+    if (
+      u.hostname.includes('cdninstagram.com') ||
+      u.hostname.includes('fbcdn.net') ||
+      u.hostname.includes('instagram.com')
+    ) {
+      return 'https://www.instagram.com/';
+    }
     if (u.hostname.includes('pximg.net')) {
       return 'https://www.pixiv.net/';
     }
