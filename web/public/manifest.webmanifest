@@ -4,8 +4,8 @@
   "description": "支持叠图组图画布、小红书一键采集与手机局域网同步的图片管理工具",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#18191C",
-  "theme_color": "#18191C",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
   "orientation": "any",
   "icons": [
     {

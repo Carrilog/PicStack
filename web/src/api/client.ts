@@ -1,3 +1,10 @@
+import {
+  idbClearAllMedia,
+  idbHasMediaBlob,
+  idbListMediaKeys,
+  idbPruneMediaKeys,
+  idbPutMediaBlob,
+} from '../utils/offlineMedia';
 import type {
   AssetItem,
   CanvasLayoutItem,
@@ -8,6 +15,25 @@ import type {
 } from '../types';
 
 const OFFLINE_SNAPSHOT_KEY = 'picstack_offline_snapshot_v1';
+export const MEDIA_CACHE_NAME = 'picstack-media-v1';
+export const SHELL_CACHE_NAME = 'picstack-shell-v2';
+
+export interface OfflineSnapshot {
+  libraryName?: string;
+  folders: FolderItem[];
+  tags: TagItem[];
+  assets: AssetItem[];
+  stats: LibraryStats;
+  syncVersion: number;
+  savedAt: number;
+}
+
+export interface OfflineCacheStats {
+  cachedThumbs: number;
+  cachedOriginals: number;
+  lastSyncedAt: number | null;
+  estimatedBytes: number | null;
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -24,14 +50,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
-export function saveOfflineSnapshot(snapshot: {
-  folders: FolderItem[];
-  tags: TagItem[];
-  assets: AssetItem[];
-  stats: LibraryStats;
-  syncVersion: number;
-  savedAt: number;
-}) {
+export function saveOfflineSnapshot(snapshot: OfflineSnapshot) {
   try {
     localStorage.setItem(OFFLINE_SNAPSHOT_KEY, JSON.stringify(snapshot));
   } catch {
@@ -39,14 +58,7 @@ export function saveOfflineSnapshot(snapshot: {
   }
 }
 
-export function loadOfflineSnapshot(): {
-  folders: FolderItem[];
-  tags: TagItem[];
-  assets: AssetItem[];
-  stats: LibraryStats;
-  syncVersion: number;
-  savedAt: number;
-} | null {
+export function loadOfflineSnapshot(): OfflineSnapshot | null {
   try {
     const raw = localStorage.getItem(OFFLINE_SNAPSHOT_KEY);
     if (!raw) return null;
@@ -54,6 +66,151 @@ export function loadOfflineSnapshot(): {
   } catch {
     return null;
   }
+}
+
+/** Check whether a specific media URL is already saved locally (Cache API or IndexedDB fallback) */
+export async function isMediaUrlCached(url: string): Promise<boolean> {
+  if (!url || typeof window === 'undefined') return false;
+  if ('caches' in window) {
+    try {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+      const matched = await cache.match(url);
+      if (matched) return true;
+    } catch {
+      // fall through to IndexedDB check
+    }
+  }
+  return idbHasMediaBlob(url);
+}
+
+/** Inspect how many of the current library's thumbnails & originals are cached locally on this phone / iPad */
+export async function getOfflineCacheStats(): Promise<OfflineCacheStats> {
+  const snap = loadOfflineSnapshot();
+  let cachedThumbs = 0;
+  let cachedOriginals = 0;
+  let estimatedBytes: number | null = null;
+
+  const validThumbPaths = new Set<string>();
+  const validOrigPaths = new Set<string>();
+  if (snap) {
+    for (const a of snap.assets) {
+      for (const img of a.images) {
+        if (img.thumbUrl) validThumbPaths.add(img.thumbUrl);
+        if (img.url) validOrigPaths.add(img.url);
+      }
+    }
+  }
+  const filterByManifest = validThumbPaths.size > 0 || validOrigPaths.size > 0;
+  const seenPaths = new Set<string>();
+
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    try {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+      const keys = await cache.keys();
+      for (const req of keys) {
+        seenPaths.add(new URL(req.url).pathname);
+      }
+    } catch {
+      // ignore cache read errors
+    }
+  }
+
+  const idbKeys = await idbListMediaKeys();
+  for (const k of idbKeys) seenPaths.add(k);
+
+  for (const pathname of seenPaths) {
+    if (pathname.startsWith('/media/thumbs/')) {
+      if (!filterByManifest || validThumbPaths.has(pathname)) cachedThumbs += 1;
+    } else if (pathname.startsWith('/media/originals/')) {
+      if (!filterByManifest || validOrigPaths.has(pathname)) cachedOriginals += 1;
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+    try {
+      const est = await navigator.storage.estimate();
+      if (typeof est.usage === 'number') estimatedBytes = est.usage;
+    } catch {
+      // ignore estimate failures
+    }
+  }
+
+  return {
+    cachedThumbs,
+    cachedOriginals,
+    lastSyncedAt: snap?.savedAt || null,
+    estimatedBytes,
+  };
+}
+
+/** Clear cached offline media files on this device to free storage */
+export async function clearOfflineMediaCache(): Promise<void> {
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    await caches.delete(MEDIA_CACHE_NAME);
+  }
+  await idbClearAllMedia();
+}
+
+/** Lock current SPA shell (HTML + active JS/CSS + icons) into Cache API so Home Screen PWA boots offline */
+async function warmShellAssetsOffline() {
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    await navigator.storage?.persist?.().catch(() => false);
+    const shellUrls = new Set<string>([
+      '/',
+      '/manifest.webmanifest',
+      '/icons/icon.svg',
+      '/icons/icon-192.png',
+      '/icons/icon-512.png',
+    ]);
+    document
+      .querySelectorAll<HTMLScriptElement>('script[src]')
+      .forEach((el) => {
+        const src = el.getAttribute('src');
+        if (src && src.startsWith('/')) shellUrls.add(src);
+      });
+    document
+      .querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href], link[rel="modulepreload"][href]')
+      .forEach((el) => {
+        const href = el.getAttribute('href');
+        if (href && href.startsWith('/')) shellUrls.add(href);
+      });
+
+    const shellCache = await caches.open(SHELL_CACHE_NAME);
+    await Promise.all(
+      [...shellUrls].map(async (u) => {
+        try {
+          const res = await fetch(u, { cache: 'reload' }).catch(() => fetch(u));
+          if (res.ok) await shellCache.put(u, res);
+        } catch {
+          // skip individual failure
+        }
+      })
+    );
+  } catch {
+    // ignore shell warm errors
+  }
+}
+
+function collectDescendantFolderIds(folders: FolderItem[], rootFolderId: string): Set<string> {
+  const childrenMap = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentId) continue;
+    const list = childrenMap.get(f.parentId) || [];
+    list.push(f.id);
+    childrenMap.set(f.parentId, list);
+  }
+  const result = new Set<string>();
+  const stack = [rootFolderId];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (result.has(cur)) continue;
+    result.add(cur);
+    for (const childId of childrenMap.get(cur) || []) {
+      stack.push(childId);
+    }
+  }
+  return result;
 }
 
 export const api = {
@@ -282,12 +439,20 @@ export const api = {
       method: 'DELETE',
     }),
 
-  /** Warm Cache API with all thumbnails for offline iPhone PWA browsing */
-  cacheAllThumbnailsOffline: async (
+  /** Warm Cache API with shell + thumbnails (and optionally full-res originals) for offline iPhone/iPad browsing */
+  cacheOfflineLibrary: async (
+    options: {
+      quality?: 'thumbs' | 'originals';
+      folderId?: string | null;
+    } = {},
     onProgress?: (done: number, total: number) => void
   ) => {
+    const quality = options.quality || 'thumbs';
     const manifest = await api.getSyncManifest();
+
+    // Always persist the full metadata snapshot so every folder/tag works offline
     saveOfflineSnapshot({
+      libraryName: manifest.libraryName,
       folders: manifest.folders,
       tags: manifest.tags,
       assets: manifest.assets,
@@ -296,44 +461,118 @@ export const api = {
       savedAt: Date.now(),
     });
 
-    const thumbUrls: string[] = [];
-    for (const a of manifest.assets) {
+    // Lock current SPA shell assets into Cache API so Home Screen PWA opens cleanly offline
+    await warmShellAssetsOffline();
+
+    const folderScope = options.folderId
+      ? collectDescendantFolderIds(manifest.folders, options.folderId)
+      : null;
+
+    const targetAssets = folderScope
+      ? manifest.assets.filter((a) => a.folderId && folderScope.has(a.folderId))
+      : manifest.assets;
+
+    const urls: string[] = [];
+    for (const a of targetAssets) {
       for (const img of a.images) {
-        if (img.thumbUrl) thumbUrls.push(img.thumbUrl);
+        if (img.thumbUrl) urls.push(img.thumbUrl);
+        if (quality === 'originals' && img.url) urls.push(img.url);
       }
     }
 
-    const total = thumbUrls.length;
+    const uniqueUrls = [...new Set(urls)];
+    const total = uniqueUrls.length;
     let done = 0;
+    let failed = 0;
     onProgress?.(0, total);
 
-    if ('caches' in window) {
-      const cache = await caches.open('picstack-media-v1');
-      const batchSize = 6;
-      for (let i = 0; i < thumbUrls.length; i += batchSize) {
-        const chunk = thumbUrls.slice(i, i + batchSize);
-        await Promise.all(
-          chunk.map(async (url) => {
-            try {
-              const matched = await cache.match(url);
-              if (!matched) {
-                const res = await fetch(url);
-                if (res.ok) await cache.put(url, res);
-              }
-            } catch {
-              // skip single failed thumb
-            } finally {
-              done += 1;
-              onProgress?.(done, total);
-            }
-          })
-        );
+    const validPaths = new Set<string>();
+    for (const a of manifest.assets) {
+      for (const img of a.images) {
+        if (img.thumbUrl) validPaths.add(img.thumbUrl);
+        if (img.url) validPaths.add(img.url);
       }
-    } else {
-      done = total;
-      onProgress?.(done, total);
     }
 
-    return { total, cached: done, syncVersion: manifest.syncVersion };
+    if ('caches' in window) {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+
+      // Prune orphaned media entries removed from the computer library
+      const existingKeys = await cache.keys();
+      await Promise.all(
+        existingKeys.map((req) => {
+          const pathname = new URL(req.url).pathname;
+          return validPaths.has(pathname) ? Promise.resolve() : cache.delete(req);
+        })
+      );
+
+      if (total > 0) {
+        const batchSize = quality === 'originals' ? 4 : 6;
+        for (let i = 0; i < uniqueUrls.length; i += batchSize) {
+          const chunk = uniqueUrls.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map(async (url) => {
+              try {
+                const matched = await cache.match(url);
+                if (!matched) {
+                  const res = await fetch(url);
+                  if (res.ok) await cache.put(url, res);
+                  else failed += 1;
+                }
+              } catch {
+                failed += 1;
+              } finally {
+                done += 1;
+                onProgress?.(done, total);
+              }
+            })
+          );
+        }
+      }
+    } else {
+      // Non-HTTPS LAN origin fallback (e.g. http://192.168.x.x on iPhone Safari): save Blobs in IndexedDB!
+      await idbPruneMediaKeys(validPaths);
+      if (total > 0) {
+        const batchSize = quality === 'originals' ? 4 : 6;
+        for (let i = 0; i < uniqueUrls.length; i += batchSize) {
+          const chunk = uniqueUrls.slice(i, i + batchSize);
+          await Promise.all(
+            chunk.map(async (url) => {
+              try {
+                const hasBlob = await idbHasMediaBlob(url);
+                if (!hasBlob) {
+                  const res = await fetch(url);
+                  if (res.ok) {
+                    const blob = await res.blob();
+                    await idbPutMediaBlob(url, blob);
+                  } else {
+                    failed += 1;
+                  }
+                }
+              } catch {
+                failed += 1;
+              } finally {
+                done += 1;
+                onProgress?.(done, total);
+              }
+            })
+          );
+        }
+      }
+    }
+
+    const stats = await getOfflineCacheStats();
+    return {
+      total,
+      cached: done - failed,
+      failed,
+      syncVersion: manifest.syncVersion,
+      stats,
+    };
   },
+
+  /** Backwards-compatible wrapper to cache all thumbnails offline */
+  cacheAllThumbnailsOffline: async (
+    onProgress?: (done: number, total: number) => void
+  ) => api.cacheOfflineLibrary({ quality: 'thumbs', folderId: null }, onProgress),
 };

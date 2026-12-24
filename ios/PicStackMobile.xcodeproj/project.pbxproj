@@ -1,0 +1,305 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		B00000010000000000000001 /* PicStackMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000001 /* PicStackMobileApp.swift */; };
+		B00000010000000000000002 /* PicStackModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000002 /* PicStackModels.swift */; };
+		B00000010000000000000003 /* LocalLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000003 /* LocalLibraryStore.swift */; };
+		B00000010000000000000004 /* SyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000004 /* SyncManager.swift */; };
+		B00000010000000000000005 /* LiquidGlassTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000005 /* LiquidGlassTheme.swift */; };
+		B00000010000000000000006 /* StackCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000006 /* StackCardView.swift */; };
+		B00000010000000000000007 /* FolderDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000007 /* FolderDrawerView.swift */; };
+		B00000010000000000000008 /* TagFilterDrawerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000008 /* TagFilterDrawerView.swift */; };
+		B00000010000000000000009 /* MainWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000010000000000000009 /* MainWorkspaceView.swift */; };
+		B0000001000000000000000A /* GroupLightboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000001000000000000000A /* GroupLightboxView.swift */; };
+		B0000001000000000000000B /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000001000000000000000B /* QRScannerView.swift */; };
+		B0000001000000000000000C /* SyncSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000001000000000000000C /* SyncSheetView.swift */; };
+		B0000001000000000000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F0000001000000000000000D /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		F00000010000000000000001 /* PicStackMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PicStackMobileApp.swift; path = PicStackMobile/PicStackMobileApp.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000002 /* PicStackModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PicStackModels.swift; path = PicStackMobile/Models/PicStackModels.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000003 /* LocalLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalLibraryStore.swift; path = PicStackMobile/Services/LocalLibraryStore.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000004 /* SyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SyncManager.swift; path = PicStackMobile/Services/SyncManager.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000005 /* LiquidGlassTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiquidGlassTheme.swift; path = PicStackMobile/Views/LiquidGlassTheme.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000006 /* StackCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StackCardView.swift; path = PicStackMobile/Views/StackCardView.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000007 /* FolderDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FolderDrawerView.swift; path = PicStackMobile/Views/FolderDrawerView.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000008 /* TagFilterDrawerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TagFilterDrawerView.swift; path = PicStackMobile/Views/TagFilterDrawerView.swift; sourceTree = SOURCE_ROOT; };
+		F00000010000000000000009 /* MainWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MainWorkspaceView.swift; path = PicStackMobile/Views/MainWorkspaceView.swift; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000A /* GroupLightboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GroupLightboxView.swift; path = PicStackMobile/Views/GroupLightboxView.swift; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000B /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QRScannerView.swift; path = PicStackMobile/Views/QRScannerView.swift; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000C /* SyncSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SyncSheetView.swift; path = PicStackMobile/Views/SyncSheetView.swift; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = PicStackMobile/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = Info.plist; path = PicStackMobile/Info.plist; sourceTree = SOURCE_ROOT; };
+		F0000001000000000000000F /* PicStackMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PicStackMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A00000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G00000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G00000010000000000000002 /* PicStackMobile */,
+				G00000010000000000000006 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G00000010000000000000002 /* PicStackMobile */ = {
+			isa = PBXGroup;
+			children = (
+				F00000010000000000000001 /* PicStackMobileApp.swift */,
+				G00000010000000000000003 /* Models */,
+				G00000010000000000000004 /* Services */,
+				G00000010000000000000005 /* Views */,
+				F0000001000000000000000D /* Assets.xcassets */,
+				F0000001000000000000000E /* Info.plist */,
+			);
+			name = PicStackMobile;
+			sourceTree = "<group>";
+		};
+		G00000010000000000000003 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				F00000010000000000000002 /* PicStackModels.swift */,
+			);
+			name = Models;
+			sourceTree = "<group>";
+		};
+		G00000010000000000000004 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				F00000010000000000000003 /* LocalLibraryStore.swift */,
+				F00000010000000000000004 /* SyncManager.swift */,
+			);
+			name = Services;
+			sourceTree = "<group>";
+		};
+		G00000010000000000000005 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				F00000010000000000000005 /* LiquidGlassTheme.swift */,
+				F00000010000000000000006 /* StackCardView.swift */,
+				F00000010000000000000007 /* FolderDrawerView.swift */,
+				F00000010000000000000008 /* TagFilterDrawerView.swift */,
+				F00000010000000000000009 /* MainWorkspaceView.swift */,
+				F0000001000000000000000A /* GroupLightboxView.swift */,
+				F0000001000000000000000B /* QRScannerView.swift */,
+				F0000001000000000000000C /* SyncSheetView.swift */,
+			);
+			name = Views;
+			sourceTree = "<group>";
+		};
+		G00000010000000000000006 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F0000001000000000000000F /* PicStackMobile.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		T00000010000000000000001 /* PicStackMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00000010000000000000002 /* Build configuration list for PBXNativeTarget "PicStackMobile" */;
+			buildPhases = (
+				S00000010000000000000001 /* Sources */,
+				A00000010000000000000001 /* Frameworks */,
+				R00000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PicStackMobile;
+			productName = PicStackMobile;
+			productReference = F0000001000000000000000F /* PicStackMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		P00000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1540;
+				LastUpgradeCheck = 1540;
+				TargetAttributes = {
+					T00000010000000000000001 = {
+						CreatedOnToolsVersion = 15.4;
+					};
+				};
+			};
+			buildConfigurationList = C00000010000000000000001 /* Build configuration list for PBXProject "PicStackMobile" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				zh_CN,
+				Base,
+			);
+			mainGroup = G00000010000000000000001;
+			productRefGroup = G00000010000000000000006 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				T00000010000000000000001 /* PicStackMobile */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		R00000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0000001000000000000000D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		S00000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B00000010000000000000001 /* PicStackMobileApp.swift in Sources */,
+				B00000010000000000000002 /* PicStackModels.swift in Sources */,
+				B00000010000000000000003 /* LocalLibraryStore.swift in Sources */,
+				B00000010000000000000004 /* SyncManager.swift in Sources */,
+				B00000010000000000000005 /* LiquidGlassTheme.swift in Sources */,
+				B00000010000000000000006 /* StackCardView.swift in Sources */,
+				B00000010000000000000007 /* FolderDrawerView.swift in Sources */,
+				B00000010000000000000008 /* TagFilterDrawerView.swift in Sources */,
+				B00000010000000000000009 /* MainWorkspaceView.swift in Sources */,
+				B0000001000000000000000A /* GroupLightboxView.swift in Sources */,
+				B0000001000000000000000B /* QRScannerView.swift in Sources */,
+				B0000001000000000000000C /* SyncSheetView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		D00000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.3.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		D00000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.3.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D00000010000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 5RKHW3J2NW;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PicStackMobile/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.carrilog.picstack.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D00000010000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 5RKHW3J2NW;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = PicStackMobile/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.carrilog.picstack.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C00000010000000000000001 /* Build configuration list for PBXProject "PicStackMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D00000010000000000000001 /* Debug */,
+				D00000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C00000010000000000000002 /* Build configuration list for PBXNativeTarget "PicStackMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D00000010000000000000003 /* Debug */,
+				D00000010000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = P00000010000000000000001 /* Project object */;
+}

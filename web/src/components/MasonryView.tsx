@@ -31,6 +31,8 @@ interface MarqueeRect {
 
 export const MasonryView: React.FC = () => {
   const {
+    uiTheme,
+    showFilterBar,
     assets,
     activeView,
     displayMode,
@@ -52,6 +54,8 @@ export const MasonryView: React.FC = () => {
     refreshAll,
     notify,
   } = useLibraryStore();
+
+  const isGlass = uiTheme !== 'classic-dark';
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(960);
@@ -111,8 +115,10 @@ export const MasonryView: React.FC = () => {
   const handleContainerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
-    // Allow normal click / drag-to-stack when starting directly on a card's image or interactive control
-    if (target.closest('[data-card-interactive="true"]') || target.closest('button, a, input, select')) {
+    if (
+      target.closest('[data-card-interactive="true"]') ||
+      target.closest('button, a, input, select')
+    ) {
       return;
     }
 
@@ -142,7 +148,6 @@ export const MasonryView: React.FC = () => {
       const height = Math.abs(dy);
       setMarquee({ left, top, width, height });
 
-      // Viewport-space intersection box for crisp real-time hit testing
       const boxLeft = rect.left + left - container.scrollLeft;
       const boxTop = rect.top + top - container.scrollTop;
       const boxRight = boxLeft + width;
@@ -247,29 +252,47 @@ export const MasonryView: React.FC = () => {
         onDragLeave={() => setIsDraggingFiles(false)}
         onDrop={handleFileDrop}
         className={`relative flex flex-1 flex-col items-center justify-center p-8 text-center transition-colors ${
-          isDraggingFiles ? 'bg-[#0A84FF]/[0.06]' : 'bg-[#141517]'
-        }`}
+          isGlass ? 'pt-[72px]' : ''
+        } ${isDraggingFiles ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-canvas)]'}`}
       >
-        <div className="relative mb-5 h-16 w-14">
-          <div className="absolute inset-0 translate-x-[5px] translate-y-[2px] rotate-[6deg] rounded-[5px] border border-white/[0.1] bg-white/[0.02]" />
-          <div className="absolute inset-0 -translate-x-[5px] translate-y-[2px] -rotate-[5deg] rounded-[5px] border border-white/[0.12] bg-white/[0.03]" />
-          <div className="relative flex h-full w-full items-center justify-center rounded-[5px] border border-white/[0.18] bg-[#1C1D20]">
-            <Layers className="h-5 w-5 text-[#7A808C]" strokeWidth={1.5} />
+        <div className="relative mb-6 h-18 w-16">
+          <div
+            className={`absolute inset-0 translate-x-[6px] translate-y-[2px] rotate-[7deg] border border-[var(--border-subtle)] bg-[var(--chip-bg)] backdrop-blur-md ${
+              isGlass ? 'rounded-xl' : 'rounded-[5px]'
+            }`}
+          />
+          <div
+            className={`absolute inset-0 -translate-x-[6px] translate-y-[2px] -rotate-[6deg] border border-[var(--border-subtle)] bg-[var(--chip-bg)] backdrop-blur-md ${
+              isGlass ? 'rounded-xl' : 'rounded-[5px]'
+            }`}
+          />
+          <div
+            className={`lg-panel relative flex h-full w-full items-center justify-center ${
+              isGlass ? 'rounded-xl' : 'rounded-[5px]'
+            }`}
+          >
+            <Layers className="h-5 w-5 text-[var(--text-muted)]" strokeWidth={1.6} />
           </div>
         </div>
 
-        <h2 className="text-[14px] font-medium text-[#D8DBE2]">
+        <h2 className="text-[14.5px] font-medium text-[var(--text-primary)]">
           {activeView === 'trash' ? '回收站为空' : '拖入图片，或通过浏览器插件收藏组图'}
         </h2>
-        <p className="mt-1.5 max-w-sm text-[12px] leading-relaxed text-[#656A75]">
+        <p className="mt-1.5 max-w-sm text-[12px] leading-relaxed text-[var(--text-muted)]">
           {activeView === 'trash'
             ? '删除的图片与叠图会保留在此处，随时可恢复。'
-            : '一次拖入多张照片即可打包为叠加组图；也可在小红书帖子中使用扩展一键存图。'}
+            : '一次拖入多张照片即可打包为叠加组图；也可在小红书或 Instagram 帖子中使用扩展一键存图。'}
         </p>
 
         {activeView !== 'trash' && (
-          <label className="mt-5 flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-white/[0.1] bg-white/[0.06] px-3.5 py-1.5 text-[12px] font-medium text-[#E5E7EB] transition-colors hover:bg-white/[0.11] hover:text-white">
-            <Upload className="h-3.5 w-3.5 text-[#9CA3AF]" strokeWidth={1.7} />
+          <label
+            className={`mt-5 flex cursor-pointer items-center gap-1.5 px-4 py-2 text-[12px] font-medium transition-all ${
+              isGlass
+                ? 'lg-pill relative rounded-full text-[var(--text-primary)] hover:scale-[1.02]'
+                : 'lg-btn-subtle rounded-[7px]'
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.8} />
             <span>选择本地图片</span>
             <input
               type="file"
@@ -300,12 +323,20 @@ export const MasonryView: React.FC = () => {
         if (e.currentTarget === e.target) setIsDraggingFiles(false);
       }}
       onDrop={handleFileDrop}
-      className="relative flex-1 overflow-y-auto bg-[#141517] px-7 py-6 select-none"
+      className={`relative flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-7 select-none ${
+        isGlass
+          ? showFilterBar
+            ? 'pt-[148px] pb-16'
+            : 'pt-[68px] pb-16'
+          : 'py-6'
+      }`}
     >
       {/* Marquee Selection Box (macOS Finder / Eagle rubber-band!) */}
       {marquee && (
         <div
-          className="pointer-events-none absolute z-40 rounded-[3px] border border-[#0A84FF]/90 bg-[#0A84FF]/15"
+          className={`pointer-events-none absolute z-40 border border-[var(--accent)] bg-[var(--accent-soft)] backdrop-blur-[2px] ${
+            isGlass ? 'rounded-lg' : 'rounded-[3px]'
+          }`}
           style={{
             left: `${marquee.left}px`,
             top: `${marquee.top}px`,
@@ -317,7 +348,13 @@ export const MasonryView: React.FC = () => {
 
       {/* Trash Banner */}
       {activeView === 'trash' && (
-        <div className="mb-5 flex items-center justify-between rounded-lg border border-white/[0.08] bg-[#1C1D20] px-3.5 py-2 text-[12px] text-[#B4B8C2]">
+        <div
+          className={`relative mb-5 flex items-center justify-between px-4 py-2.5 text-[12px] text-[var(--text-secondary)] ${
+            isGlass
+              ? 'lg-pill rounded-2xl'
+              : 'rounded-lg border border-[var(--border-hairline)] bg-[#1C1D20]'
+          }`}
+        >
           <span>回收站中的素材可右键恢复，或一键彻底清空。</span>
           <button
             type="button"
@@ -328,7 +365,9 @@ export const MasonryView: React.FC = () => {
               await refreshAll();
               notify('已清空回收站', 'info');
             }}
-            className="rounded-[5px] bg-rose-500/85 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-rose-500"
+            className={`bg-rose-500/88 px-3 py-1 text-[11.5px] font-medium text-white shadow-sm transition-colors hover:bg-rose-500 ${
+              isGlass ? 'rounded-full' : 'rounded-[5px]'
+            }`}
           >
             清空回收站
           </button>
@@ -337,11 +376,16 @@ export const MasonryView: React.FC = () => {
 
       {/* Drag Files Drop Curtain */}
       {isDraggingFiles && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-2.5 rounded-xl border border-dashed border-white/30 bg-[#1C1D20]/95 px-10 py-8 shadow-2xl">
-            <Sparkles className="h-7 w-7 text-[#0A84FF]" strokeWidth={1.6} />
-            <div className="text-[14px] font-medium text-white">松开导入到当前视图</div>
-            <div className="text-[12px] text-[#8E939F]">
+        <div
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center backdrop-blur-md"
+          style={{ background: 'var(--modal-backdrop)' }}
+        >
+          <div className="lg-popover lg-float-in relative flex flex-col items-center gap-2.5 rounded-3xl px-12 py-9">
+            <Sparkles className="h-7 w-7 text-[var(--accent)]" strokeWidth={1.7} />
+            <div className="text-[14.5px] font-semibold text-[var(--text-primary)]">
+              松开导入到当前视图
+            </div>
+            <div className="text-[12px] text-[var(--text-muted)]">
               多张图片可选择打包存为叠图组图或分别保存
             </div>
           </div>
@@ -403,20 +447,20 @@ export const MasonryView: React.FC = () => {
         </div>
       )}
 
-      {/* Floating Multi-Selection Batch Action Bar (appears after box-selecting 2+ photos!) */}
+      {/* Floating Multi-Selection Liquid Glass Action Dock */}
       {selectedIds.length >= 2 && activeView !== 'trash' && (
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1F2127]/95 px-2.5 py-1.5 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+          className="lg-pill lg-float-in fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] text-[var(--text-primary)]"
         >
-          <span className="px-2 text-[11.5px] font-medium text-[#9CA3AF] tabular-nums">
+          <span className="px-2 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
             已选 {selectedIds.length} 项
           </span>
           <button
             type="button"
             onClick={() => void mergeSelectedIntoGroup()}
-            className="flex items-center gap-1.5 rounded-full bg-[#0A84FF] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#0071E3]"
+            className="lg-btn-accent flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11.5px] font-medium"
           >
             <Layers className="h-3.5 w-3.5" />
             <span>制作组图</span>
@@ -429,7 +473,7 @@ export const MasonryView: React.FC = () => {
                 assetIds: selectedIds,
               })
             }
-            className="flex items-center gap-1.5 rounded-full bg-white/[0.08] px-3 py-1 text-[11.5px] text-[#E5E7EB] hover:bg-white/[0.16]"
+            className="lg-btn-subtle flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px]"
           >
             <Tag className="h-3.5 w-3.5" />
             <span>批量打标签</span>
@@ -438,23 +482,25 @@ export const MasonryView: React.FC = () => {
             type="button"
             onClick={clearSelection}
             title="取消选择"
-            className="ml-0.5 rounded-full p-1 text-[#8E939F] hover:bg-white/[0.08] hover:text-white"
+            className="ml-0.5 rounded-full p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Native macOS Context Menu */}
+      {/* Native macOS Liquid Glass Context Menu */}
       {contextMenu && (
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           style={{
-            left: Math.min(contextMenu.x, window.innerWidth - 210),
-            top: Math.min(contextMenu.y, window.innerHeight - 300),
+            left: Math.min(contextMenu.x, window.innerWidth - 220),
+            top: Math.min(contextMenu.y, window.innerHeight - 310),
           }}
-          className="fixed z-50 w-52 rounded-lg border border-white/[0.11] bg-[#24262B]/96 p-1 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+          className={`lg-popover lg-float-in fixed z-50 w-52 p-1.5 text-[12px] text-[var(--text-primary)] ${
+            isGlass ? 'rounded-2xl' : 'rounded-lg'
+          }`}
         >
           <button
             type="button"
@@ -462,9 +508,9 @@ export const MasonryView: React.FC = () => {
               openLightbox(contextMenu.asset.id, 0);
               setContextMenu(null);
             }}
-            className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 hover:bg-white/[0.08]"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[var(--hover-surface)]"
           >
-            <Maximize2 className="h-3.5 w-3.5 text-[#8E939F]" />
+            <Maximize2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
             <span>{contextMenu.asset.isGroup ? '打开组图灯箱' : '查看大图'}</span>
           </button>
 
@@ -475,7 +521,7 @@ export const MasonryView: React.FC = () => {
                 setContextMenu(null);
                 void mergeSelectedIntoGroup(contextMenu.asset.id);
               }}
-              className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-[#4DA3FF] hover:bg-[#0A84FF]/15"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[var(--accent-text)] transition-colors hover:bg-[var(--accent-soft)]"
             >
               <Layers className="h-3.5 w-3.5" />
               <span>合并所选 {selectedIds.length} 项为叠图</span>
@@ -492,9 +538,9 @@ export const MasonryView: React.FC = () => {
                 setContextMenu(null);
                 setTagModalTarget({ type: 'assets', assetIds: ids });
               }}
-              className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 hover:bg-white/[0.08]"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[var(--hover-surface)]"
             >
-              <Tag className="h-3.5 w-3.5 text-[#8E939F]" />
+              <Tag className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <span>
                 {selectedIds.length >= 2
                   ? `批量添加标签 (${selectedIds.length} 项)…`
@@ -510,16 +556,18 @@ export const MasonryView: React.FC = () => {
                 setContextMenu(null);
                 void dissolveAssetGroup(contextMenu.asset.id);
               }}
-              className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 hover:bg-white/[0.08]"
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-[var(--hover-surface)]"
             >
-              <Split className="h-3.5 w-3.5 text-[#8E939F]" />
+              <Split className="h-3.5 w-3.5 text-[var(--text-muted)]" />
               <span>解散为 {contextMenu.asset.imageCount} 张散图</span>
             </button>
           )}
 
           {activeView !== 'trash' && folders.length > 0 && (
-            <div className="my-1 border-t border-white/[0.08] pt-1">
-              <div className="px-2.5 py-1 text-[10.5px] text-[#6A6F7A]">移至文件夹</div>
+            <div className="my-1 border-t border-[var(--border-hairline)] pt-1">
+              <div className="px-2.5 py-1 text-[10.5px] text-[var(--text-faint)]">
+                移至文件夹
+              </div>
               <div className="max-h-32 overflow-y-auto">
                 {folders.slice(0, 8).map((f) => (
                   <button
@@ -532,9 +580,9 @@ export const MasonryView: React.FC = () => {
                       setContextMenu(null);
                       void moveAssetsToFolder(ids, f.id);
                     }}
-                    className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1 hover:bg-white/[0.08]"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1 transition-colors hover:bg-[var(--hover-surface)]"
                   >
-                    <FolderInput className="h-3.5 w-3.5 shrink-0 text-[#7E8490]" />
+                    <FolderInput className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                     <span className="truncate">{f.name}</span>
                   </button>
                 ))}
@@ -542,13 +590,13 @@ export const MasonryView: React.FC = () => {
             </div>
           )}
 
-          <div className="my-1 border-t border-white/[0.08] pt-1">
+          <div className="my-1 border-t border-[var(--border-hairline)] pt-1">
             {activeView === 'trash' ? (
               <>
                 <button
                   type="button"
                   onClick={() => void handleRestoreSelected(contextMenu.asset)}
-                  className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-emerald-400 hover:bg-emerald-500/15"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-emerald-500 transition-colors hover:bg-emerald-500/15"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>恢复</span>
@@ -556,7 +604,7 @@ export const MasonryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleTrashSelected(contextMenu.asset)}
-                  className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-rose-400 hover:bg-rose-500/15"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-rose-500 transition-colors hover:bg-rose-500/15"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>彻底删除</span>
@@ -566,7 +614,7 @@ export const MasonryView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleTrashSelected(contextMenu.asset)}
-                className="flex w-full items-center gap-2 rounded-[5px] px-2.5 py-1.5 text-rose-400 hover:bg-rose-500/15"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-rose-500 transition-colors hover:bg-rose-500/15"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>移入回收站</span>

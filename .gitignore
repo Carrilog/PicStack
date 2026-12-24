@@ -17,6 +17,10 @@ data/
 *.db-shm
 *.db-wal
 
+# Xcode user state
+xcuserdata/
+*.xcuserstate
+
 # OS & Editor files
 .DS_Store
 .vscode/

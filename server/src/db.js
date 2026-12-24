@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { nanoid } from 'nanoid';
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 const TAG_PALETTE = [
   '#5E8BFF', '#A875FF', '#F472B6', '#FB7185',
@@ -108,6 +108,9 @@ export function createDatabase(dataDir) {
       ai_description TEXT NOT NULL DEFAULT '',
       ai_metadata TEXT NOT NULL DEFAULT '{}',
       ai_analyzed_at INTEGER,
+      ai_tagged_at INTEGER,
+      ai_tagged_by TEXT NOT NULL DEFAULT '',
+      ai_tag_version TEXT NOT NULL DEFAULT '',
       is_group INTEGER NOT NULL DEFAULT 0,
       cover_image_id TEXT,
       folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
@@ -139,6 +142,9 @@ export function createDatabase(dataDir) {
       ai_description TEXT NOT NULL DEFAULT '',
       ai_metadata TEXT NOT NULL DEFAULT '{}',
       ai_analyzed_at INTEGER,
+      ai_tagged_at INTEGER,
+      ai_tagged_by TEXT NOT NULL DEFAULT '',
+      ai_tag_version TEXT NOT NULL DEFAULT '',
       source_url TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
@@ -179,9 +185,15 @@ export function createDatabase(dataDir) {
   ensureColumn(db, 'assets', 'ai_description', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'assets', 'ai_metadata', "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, 'assets', 'ai_analyzed_at', 'INTEGER');
+  ensureColumn(db, 'assets', 'ai_tagged_at', 'INTEGER');
+  ensureColumn(db, 'assets', 'ai_tagged_by', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'assets', 'ai_tag_version', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'media_items', 'ai_description', "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, 'media_items', 'ai_metadata', "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, 'media_items', 'ai_analyzed_at', 'INTEGER');
+  ensureColumn(db, 'media_items', 'ai_tagged_at', 'INTEGER');
+  ensureColumn(db, 'media_items', 'ai_tagged_by', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, 'media_items', 'ai_tag_version', "TEXT NOT NULL DEFAULT ''");
 
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_assets_folder ON assets(folder_id);
@@ -310,6 +322,10 @@ export function createDatabase(dataDir) {
         aiDescription: m.ai_description || '',
         aiMetadata: parseJsonSafe(m.ai_metadata || '{}', {}),
         aiAnalyzedAt: m.ai_analyzed_at || null,
+        aiTagged: Boolean(m.ai_tagged_at),
+        aiTaggedAt: m.ai_tagged_at || null,
+        aiTaggedBy: m.ai_tagged_by || '',
+        aiTagVersion: m.ai_tag_version || '',
         tags: mediaTagMap.get(m.id) || [],
         sourceUrl: m.source_url,
         sortOrder: m.sort_order,
@@ -335,6 +351,15 @@ export function createDatabase(dataDir) {
       const cover =
         images.find((img) => img.id === a.cover_image_id) || images[0] || null;
       const totalSize = images.reduce((acc, img) => acc + (img.fileSize || 0), 0);
+      const assetAiTagged = Boolean(a.ai_tagged_at);
+      const taggedImageCount = images.filter((img) => img.aiTagged).length;
+      const pendingImageCount = images.length - taggedImageCount;
+      let taggingStatus = 'untagged';
+      if (assetAiTagged && pendingImageCount === 0) {
+        taggingStatus = 'tagged';
+      } else if (assetAiTagged || taggedImageCount > 0) {
+        taggingStatus = 'partial';
+      }
       return {
         id: a.id,
         title: a.title,
@@ -342,6 +367,13 @@ export function createDatabase(dataDir) {
         aiDescription: a.ai_description || '',
         aiMetadata: parseJsonSafe(a.ai_metadata || '{}', {}),
         aiAnalyzedAt: a.ai_analyzed_at || null,
+        aiTagged: assetAiTagged,
+        aiTaggedAt: a.ai_tagged_at || null,
+        aiTaggedBy: a.ai_tagged_by || '',
+        aiTagVersion: a.ai_tag_version || '',
+        taggedImageCount,
+        pendingImageCount,
+        taggingStatus,
         isGroup: Boolean(a.is_group) || images.length > 1,
         coverImageId: cover ? cover.id : null,
         coverImage: cover,
@@ -684,11 +716,25 @@ export function createDatabase(dataDir) {
     `).get();
 
     const totalImages = db.prepare(`
-      SELECT COUNT(*) as c, COALESCE(SUM(mi.file_size), 0) as total_bytes
+      SELECT
+        COUNT(*) as c,
+        COALESCE(SUM(mi.file_size), 0) as total_bytes,
+        SUM(CASE WHEN mi.ai_tagged_at IS NOT NULL THEN 1 ELSE 0 END) as ai_tagged_images
       FROM media_items mi
       JOIN assets a ON a.id = mi.asset_id
       WHERE a.is_trashed = 0
     `).get();
+
+    const aiTaggedAssets = db.prepare(`
+      SELECT COUNT(*) as c
+      FROM assets a
+      WHERE a.is_trashed = 0
+        AND a.ai_tagged_at IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM media_items mi
+          WHERE mi.asset_id = a.id AND mi.ai_tagged_at IS NULL
+        )
+    `).get().c;
 
     const tagCount = db.prepare('SELECT COUNT(*) as c FROM tags').get().c;
 
@@ -701,6 +747,10 @@ export function createDatabase(dataDir) {
       totalImages: totalImages.c || 0,
       totalBytes: totalImages.total_bytes || 0,
       tags: tagCount || 0,
+      aiTaggedAssets: aiTaggedAssets || 0,
+      pendingTagAssets: (counts.all_count || 0) - (aiTaggedAssets || 0),
+      aiTaggedImages: totalImages.ai_tagged_images || 0,
+      pendingTagImages: (totalImages.c || 0) - (totalImages.ai_tagged_images || 0),
     };
   }
 

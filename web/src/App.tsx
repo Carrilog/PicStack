@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useLibraryStore } from './store/useLibraryStore';
 import { Sidebar } from './components/Sidebar';
 import { TopToolbar } from './components/TopToolbar';
@@ -18,6 +18,8 @@ export function App() {
   const {
     bootstrap,
     refreshAll,
+    uiTheme,
+    setUiTheme,
     activeView,
     displayMode,
     showSidebar,
@@ -26,10 +28,13 @@ export function App() {
     toast,
     selectAll,
     clearSelection,
+    assets,
     selectedIds,
     mergeSelectedIntoGroup,
     notify,
   } = useLibraryStore();
+
+  const isGlass = uiTheme !== 'classic-dark';
 
   const [isMobile, setIsMobile] = useState(
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -40,6 +45,31 @@ export function App() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  // Sync Electron native window vibrancy & macOS menu bar theme commands
+  useEffect(() => {
+    void window.picstackDesktop?.setTheme?.(uiTheme).catch(() => {});
+  }, [uiTheme]);
+
+  useEffect(() => {
+    const unsubscribe = window.picstackDesktop?.onThemeCommand?.((nextTheme) => {
+      setUiTheme(nextTheme);
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, [setUiTheme]);
+
+  // Subtle ambient chroma derived from currently selected photo's dominant palette
+  const ambientColors = useMemo(() => {
+    if (!isGlass || selectedIds.length === 0) return null;
+    const active = assets.find((a) => a.id === selectedIds[0]);
+    if (!active || !active.dominantColors || active.dominantColors.length === 0) return null;
+    return [
+      active.dominantColors[0],
+      active.dominantColors[1] || active.dominantColors[0],
+    ] as const;
+  }, [isGlass, selectedIds, assets]);
 
   // Bootstrap library & connect real-time SSE sync stream
   useEffect(() => {
@@ -64,9 +94,15 @@ export function App() {
     };
     connect();
 
+    const handleOnline = () => {
+      void refreshAll();
+    };
+    window.addEventListener('online', handleOnline);
+
     return () => {
       es?.close();
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      window.removeEventListener('online', handleOnline);
     };
   }, [bootstrap, refreshAll]);
 
@@ -117,11 +153,61 @@ export function App() {
   }, [selectAll, clearSelection, selectedIds, mergeSelectedIntoGroup, refreshAll, notify]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#141517]">
+    <div className="relative h-full w-full overflow-hidden bg-[var(--bg-root)] text-[var(--text-primary)]">
+      {/* Atmospheric Liquid Glass Ambient Stage + Subtle Selected-Photo Chromatic Refraction */}
+      {isGlass && (
+        <div className="lg-ambient-stage" aria-hidden="true">
+          <div
+            className="absolute -top-24 -left-16 h-[420px] w-[420px] rounded-full blur-[120px] transition-all duration-700"
+            style={{
+              backgroundColor: ambientColors ? ambientColors[0] : 'transparent',
+              opacity: ambientColors ? (uiTheme === 'glass-light' ? 0.14 : 0.16) : 0,
+            }}
+          />
+          <div
+            className="absolute -right-20 -bottom-24 h-[460px] w-[460px] rounded-full blur-[130px] transition-all duration-700"
+            style={{
+              backgroundColor: ambientColors ? ambientColors[1] : 'transparent',
+              opacity: ambientColors ? (uiTheme === 'glass-light' ? 0.13 : 0.15) : 0,
+            }}
+          />
+        </div>
+      )}
+
       {isMobile ? (
-        <MobileShell />
+        <div className="relative z-10 h-full w-full">
+          <MobileShell />
+        </div>
+      ) : isGlass ? (
+        /* macOS 26 Tahoe Floating Liquid Glass Architecture */
+        <div className="relative z-10 flex h-full w-full overflow-hidden">
+          {showSidebar && <Sidebar />}
+
+          <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+            {/* Soft Top Scrim & Floating Liquid Glass Toolbar + Filter Ribbon */}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col">
+              <div className="lg-top-scrim pointer-events-none absolute inset-x-0 top-0 h-24" />
+              <TopToolbar />
+              {showFilterBar && activeView !== 'tags' && <FilterBar />}
+            </div>
+
+            {/* Full-Bleed Content Viewport (scrolls seamlessly behind floating glass pills!) */}
+            <div className="flex min-h-0 flex-1 overflow-hidden">
+              {activeView === 'tags' ? (
+                <TagManagerView />
+              ) : displayMode === 'canvas' ? (
+                <FreeformCanvas />
+              ) : (
+                <MasonryView />
+              )}
+            </div>
+          </div>
+
+          {showInspector && activeView !== 'tags' && <InspectorPanel />}
+        </div>
       ) : (
-        <div className="flex h-full w-full overflow-hidden">
+        /* Classic Eagle Compact Docked Layout */
+        <div className="relative z-10 flex h-full w-full overflow-hidden">
           {showSidebar && <Sidebar />}
 
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -148,17 +234,20 @@ export function App() {
       <UploadGroupModal />
       <QuickTagModal />
 
-      {/* Minimal macOS Toast Pill */}
+      {/* Sculpted Liquid Glass Toast Pill */}
       {toast && (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-[100] -translate-x-1/2">
+        <div className="pointer-events-none fixed bottom-[88px] left-1/2 z-[100] -translate-x-1/2 md:bottom-6">
           <div
-            className={`rounded-full px-3.5 py-1.5 text-[12px] font-medium shadow-2xl backdrop-blur-xl border ${
+            className={`lg-float-in relative flex items-center gap-2 rounded-full px-4 py-1.5 text-[12px] font-medium ${
               toast.tone === 'error'
-                ? 'bg-rose-500/90 text-white border-rose-300/30'
-                : 'bg-[#22242A]/95 text-[#ECEEF2] border-white/[0.12]'
+                ? 'border border-rose-300/35 bg-rose-500/88 text-white shadow-[0_14px_36px_-6px_rgba(244,63,94,0.55)] backdrop-blur-2xl'
+                : 'lg-pill text-[var(--text-primary)]'
             }`}
           >
-            {toast.text}
+            {toast.tone === 'success' && (
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]" />
+            )}
+            <span>{toast.text}</span>
           </div>
         </div>
       )}

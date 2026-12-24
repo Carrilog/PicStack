@@ -16,6 +16,10 @@ export interface MediaItem {
   aiDescription?: string;
   aiMetadata?: Record<string, unknown>;
   aiAnalyzedAt?: number | null;
+  aiTagged?: boolean;
+  aiTaggedAt?: number | null;
+  aiTaggedBy?: string;
+  aiTagVersion?: string;
   tags: TagItem[];
   sourceUrl: string;
   sortOrder: number;
@@ -51,6 +55,13 @@ export interface AssetItem {
   aiDescription?: string;
   aiMetadata?: Record<string, unknown>;
   aiAnalyzedAt?: number | null;
+  aiTagged?: boolean;
+  aiTaggedAt?: number | null;
+  aiTaggedBy?: string;
+  aiTagVersion?: string;
+  taggedImageCount?: number;
+  pendingImageCount?: number;
+  taggingStatus?: 'tagged' | 'partial' | 'untagged';
   isGroup: boolean;
   coverImageId: string | null;
   coverImage: MediaItem | null;
@@ -117,6 +128,8 @@ export type SmartView =
 
 export type DisplayMode = 'masonry' | 'grid' | 'canvas';
 
+export type UiTheme = 'glass-dark' | 'glass-light' | 'classic-dark';
+
 export type SortBy = 'created_at' | 'updated_at' | 'title' | 'rating' | 'image_count' | 'random';
 
 export interface PicStackDesktopBridge {
@@ -130,6 +143,8 @@ export interface PicStackDesktopBridge {
     port: number;
     version: string;
   }>;
+  setTheme?: (theme: UiTheme) => Promise<{ ok: boolean; theme: UiTheme }>;
+  onThemeCommand?: (callback: (theme: UiTheme) => void) => () => void;
 }
 
 declare global {

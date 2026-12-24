@@ -1,5 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { Layers, Sparkles } from 'lucide-react';
+import { useLibraryStore } from '../store/useLibraryStore';
+import { useOfflineMediaSrc } from '../utils/offlineMedia';
 import type { AssetItem } from '../types';
 
 interface StackCardProps {
@@ -25,6 +27,11 @@ export const StackCard: React.FC<StackCardProps> = ({
   onContextMenu,
   onDropMerge,
 }) => {
+  const uiTheme = useLibraryStore((s) => s.uiTheme);
+  const isOffline = useLibraryStore((s) => s.isOffline);
+  const isGlass = uiTheme !== 'classic-dark';
+  const isLight = uiTheme === 'glass-light';
+
   const [hovered, setHovered] = useState(false);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [isDragTarget, setIsDragTarget] = useState(false);
@@ -45,6 +52,10 @@ export const StackCard: React.FC<StackCardProps> = ({
   const frontImage = orderedImages[frontIndex] || orderedImages[0] || null;
   const backImage1 = orderedImages[1] || null;
   const backImage2 = orderedImages[2] || null;
+
+  const frontMedia = useOfflineMediaSrc(frontImage?.thumbUrl, isOffline);
+  const back1Media = useOfflineMediaSrc(backImage1?.thumbUrl, isOffline);
+  const back2Media = useOfflineMediaSrc(backImage2?.thumbUrl, isOffline);
 
   const aspectRatio = React.useMemo(() => {
     if (uniformAspect) return 0.82;
@@ -104,6 +115,8 @@ export const StackCard: React.FC<StackCardProps> = ({
       ? `${frontImage.width} × ${frontImage.height}`
       : '';
 
+  const cardRadius = isGlass ? 'rounded-[11px]' : 'rounded-[4px]';
+
   return (
     <div
       className="group relative flex flex-col select-none"
@@ -132,20 +145,30 @@ export const StackCard: React.FC<StackCardProps> = ({
           {/* Back Print Layer 2 (3rd photo peeking out cleanly) */}
           {isGroup && backImage2 && (
             <div
-              className="stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden rounded-[4px] border border-white/[0.14] bg-[#22242A] shadow-[0_6px_16px_rgba(0,0,0,0.55)]"
+              className={`stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden border ${cardRadius}`}
               style={{
+                backgroundColor: 'var(--card-back-bg)',
+                borderColor: 'var(--card-border)',
+                boxShadow: 'var(--card-shadow)',
                 transform: hovered
                   ? 'translate(7px, 2px) rotate(5.6deg) scale(0.965)'
                   : 'translate(5px, 2px) rotate(3.6deg) scale(0.972)',
                 zIndex: 1,
-                filter: hovered ? 'brightness(0.84)' : 'brightness(0.74)',
+                filter: isLight
+                  ? hovered
+                    ? 'brightness(0.96)'
+                    : 'brightness(0.91)'
+                  : hovered
+                    ? 'brightness(0.84)'
+                    : 'brightness(0.74)',
               }}
             >
               <img
-                src={backImage2.thumbUrl}
+                src={back2Media.src}
                 alt=""
                 loading="lazy"
                 draggable={false}
+                onError={back2Media.handleMediaError}
                 className="h-full w-full object-cover"
               />
             </div>
@@ -154,20 +177,30 @@ export const StackCard: React.FC<StackCardProps> = ({
           {/* Back Print Layer 1 (2nd photo peeking out behind front cover) */}
           {isGroup && backImage1 && (
             <div
-              className="stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden rounded-[4px] border border-white/[0.18] bg-[#25272E] shadow-[0_6px_16px_rgba(0,0,0,0.55)]"
+              className={`stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden border ${cardRadius}`}
               style={{
+                backgroundColor: 'var(--card-back-bg)',
+                borderColor: 'var(--card-group-border)',
+                boxShadow: 'var(--card-shadow)',
                 transform: hovered
                   ? 'translate(-7px, 2px) rotate(-5.2deg) scale(0.978)'
                   : 'translate(-4px, 2px) rotate(-2.9deg) scale(0.985)',
                 zIndex: 2,
-                filter: hovered ? 'brightness(0.92)' : 'brightness(0.84)',
+                filter: isLight
+                  ? hovered
+                    ? 'brightness(0.98)'
+                    : 'brightness(0.95)'
+                  : hovered
+                    ? 'brightness(0.92)'
+                    : 'brightness(0.84)',
               }}
             >
               <img
-                src={backImage1.thumbUrl}
+                src={back1Media.src}
                 alt=""
                 loading="lazy"
                 draggable={false}
+                onError={back1Media.handleMediaError}
                 className="h-full w-full object-cover"
               />
             </div>
@@ -175,41 +208,72 @@ export const StackCard: React.FC<StackCardProps> = ({
 
           {/* Front Cover Print */}
           <div
-            className={`stack-layer-transition relative z-10 h-full w-full overflow-hidden rounded-[4px] bg-[#1E2025] ${
+            className={`stack-layer-transition relative z-10 h-full w-full overflow-hidden border ${cardRadius} ${
               isDragTarget
-                ? 'ring-2 ring-[#0A84FF] shadow-[0_0_24px_rgba(10,132,255,0.5)] scale-[1.02]'
+                ? 'scale-[1.02] border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_26px_rgba(10,132,255,0.5)]'
                 : selected
-                  ? 'eagle-selected-ring'
-                  : isGroup
-                    ? 'border border-white/[0.2] shadow-[0_8px_22px_rgba(0,0,0,0.55)]'
-                    : 'border border-white/[0.06] hover:border-white/[0.18] shadow-[0_3px_10px_rgba(0,0,0,0.3)]'
+                  ? 'eagle-selected-ring border-transparent'
+                  : isGlass
+                    ? 'group-hover:-translate-y-[1.5px]'
+                    : ''
             }`}
+            style={
+              !isDragTarget && !selected
+                ? {
+                    backgroundColor: 'var(--card-frame-bg)',
+                    borderColor: hovered
+                      ? 'var(--card-hover-border)'
+                      : isGroup
+                        ? 'var(--card-group-border)'
+                        : 'var(--card-border)',
+                    boxShadow: isGroup ? 'var(--card-group-shadow)' : 'var(--card-shadow)',
+                  }
+                : { backgroundColor: 'var(--card-frame-bg)' }
+            }
           >
             {frontImage ? (
               <img
-                src={frontImage.thumbUrl}
+                src={frontMedia.src}
                 alt={asset.title}
                 loading="lazy"
                 draggable={false}
+                onError={frontMedia.handleMediaError}
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-[11px] text-[#5C616B]">
+              <div className="flex h-full w-full items-center justify-center text-[11px] text-[var(--text-faint)]">
                 无预览
               </div>
             )}
 
-            {/* Ultra-subtle format tag for single images (matches Eagle screenshot!) */}
+            {/* Subtle top glass specular glint on hover in Liquid Glass mode */}
+            {isGlass && (
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-white/15 to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+            )}
+
+            {/* Ultra-subtle format tag for single images */}
             {!isGroup && frontImage?.ext && (
-              <span className="pointer-events-none absolute top-1.5 left-1.5 rounded-[3px] bg-black/45 px-1.5 py-[1px] text-[9.5px] font-medium tracking-wider text-white/85 backdrop-blur-sm opacity-0 transition-opacity group-hover:opacity-100">
+              <span
+                className={`pointer-events-none absolute top-2 left-2 px-1.5 py-[1.5px] text-[9.5px] font-medium tracking-wider opacity-0 transition-opacity group-hover:opacity-100 ${
+                  isGlass
+                    ? 'lg-photo-badge rounded-full px-2'
+                    : 'rounded-[3px] bg-black/45 text-white/85 backdrop-blur-sm'
+                }`}
+              >
                 {frontImage.ext}
               </span>
             )}
 
-            {/* Minimal Frosted Stack Counter Pill */}
+            {/* Sculpted Liquid Glass Stack Counter Droplet */}
             {isGroup && (
-              <div className="pointer-events-none absolute top-1.5 right-1.5 flex items-center gap-1 rounded-[4px] bg-black/58 px-1.5 py-[2px] text-[10px] font-medium text-white/95 backdrop-blur-md">
-                <Layers className="h-[10px] w-[10px] text-white/80" strokeWidth={2} />
+              <div
+                className={`pointer-events-none absolute top-2 right-2 flex items-center gap-1 text-[10px] font-medium ${
+                  isGlass
+                    ? 'lg-photo-badge rounded-full px-2 py-[2px]'
+                    : 'rounded-[4px] bg-black/58 px-1.5 py-[2px] text-white/95 backdrop-blur-md'
+                }`}
+              >
+                <Layers className="h-[10px] w-[10px] text-white/85" strokeWidth={2} />
                 <span className="tabular-nums">
                   {scrubIndex !== null
                     ? `${scrubIndex + 1}/${orderedImages.length}`
@@ -221,15 +285,15 @@ export const StackCard: React.FC<StackCardProps> = ({
             {/* Whisper-thin Bottom Scrub Indicator Bars on Hover */}
             {isGroup && (
               <div
-                className={`pointer-events-none absolute inset-x-1.5 bottom-1.5 flex gap-[3px] transition-opacity duration-150 ${
+                className={`pointer-events-none absolute inset-x-2 bottom-2 flex gap-[3px] transition-opacity duration-150 ${
                   hovered ? 'opacity-100' : 'opacity-0'
                 }`}
               >
                 {orderedImages.slice(0, 12).map((img, idx) => (
                   <div
                     key={img.id}
-                    className={`h-[2px] flex-1 rounded-full transition-colors ${
-                      idx === frontIndex ? 'bg-white' : 'bg-white/30'
+                    className={`h-[2.5px] flex-1 rounded-full shadow-sm transition-colors ${
+                      idx === frontIndex ? 'bg-white' : 'bg-white/35'
                     }`}
                   />
                 ))}
@@ -238,9 +302,9 @@ export const StackCard: React.FC<StackCardProps> = ({
 
             {/* Drag-to-stack drop overlay */}
             {isDragTarget && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0A84FF]/30 backdrop-blur-[2px]">
-                <div className="flex items-center gap-1.5 rounded-full bg-[#141518]/92 px-3 py-1 text-[11px] font-medium text-white shadow-lg ring-1 ring-white/20">
-                  <Sparkles className="h-3 w-3 text-[#60A5FA]" />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0A84FF]/30 backdrop-blur-[3px]">
+                <div className="lg-photo-badge flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium text-white">
+                  <Sparkles className="h-3 w-3 text-[#7CC4FF]" />
                   <span>松开叠加为组图</span>
                 </div>
               </div>
@@ -249,18 +313,20 @@ export const StackCard: React.FC<StackCardProps> = ({
         </div>
       </div>
 
-      {/* Pure Eagle-style Minimal Metadata underneath */}
+      {/* Pure Minimal Metadata underneath */}
       {showMeta && (
-        <div className="mt-1.5 px-1 text-center">
+        <div className="mt-2 px-1 text-center">
           <div
             className={`truncate text-[12px] leading-[1.35] ${
-              selected ? 'text-[#4DA3FF] font-medium' : 'text-[#D6D9E0]'
+              selected
+                ? 'font-medium text-[var(--accent-text)]'
+                : 'text-[var(--text-primary)]'
             }`}
             title={asset.title}
           >
             {asset.title || '未命名'}
           </div>
-          <div className="mt-0.5 text-[11px] leading-tight text-[#666B75] tabular-nums">
+          <div className="mt-0.5 text-[11px] leading-tight text-[var(--text-muted)] tabular-nums">
             {isGroup
               ? `${asset.imageCount} 张组图${dimsLabel ? ` · ${dimsLabel}` : ''}`
               : dimsLabel}

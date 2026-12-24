@@ -6,8 +6,11 @@
 
 body {
   width: 340px;
-  background: #18191c;
-  color: #eceef2;
+  background:
+    radial-gradient(80% 55% at 15% 0%, rgba(56, 130, 255, 0.16) 0%, transparent 65%),
+    radial-gradient(70% 50% at 90% 10%, rgba(132, 92, 255, 0.13) 0%, transparent 65%),
+    #0e1118;
+  color: #f0f4fa;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
   font-size: 12px;
 }
@@ -64,25 +67,31 @@ body {
 }
 
 .icon-btn {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: #23262e;
-  color: #d1d5db;
-  border-radius: 7px;
-  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.05));
+  color: #e4e9f2;
+  border-radius: 999px;
+  padding: 5px 11px;
   font-size: 11px;
   cursor: pointer;
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.24);
+  transition: background 0.16s ease, transform 0.12s ease;
 }
 
 .icon-btn:hover {
-  background: #2f333e;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.09));
   color: #fff;
 }
 
 .card {
-  background: #202226;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(36, 42, 56, 0.78), rgba(21, 25, 35, 0.84));
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 16px;
   padding: 12px;
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.22),
+    0 10px 28px -8px rgba(0, 0, 0, 0.52);
 }
 
 .xhs-card {
@@ -254,18 +263,21 @@ body {
 .primary-btn {
   width: 100%;
   border: none;
-  border-radius: 9px;
-  padding: 9px 12px;
+  border-radius: 999px;
+  padding: 9px 14px;
   font-size: 12.5px;
   font-weight: 600;
   color: #fff;
-  background: linear-gradient(135deg, #3b82f6, #4f46e5);
+  background: linear-gradient(180deg, #2a9aff 0%, #0a84ff 55%, #006ee6 100%);
+  box-shadow:
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.42),
+    0 8px 20px -4px rgba(10, 132, 255, 0.5);
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: filter 0.15s ease, transform 0.12s ease;
 }
 
 .primary-btn:hover {
-  opacity: 0.92;
+  filter: brightness(1.07);
 }
 
 .primary-btn:disabled {

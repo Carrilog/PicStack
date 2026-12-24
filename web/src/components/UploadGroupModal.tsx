@@ -5,6 +5,7 @@ import { api } from '../api/client';
 
 export const UploadGroupModal: React.FC = () => {
   const {
+    uiTheme,
     uploadModalFiles,
     setUploadModalFiles,
     folders,
@@ -12,6 +13,8 @@ export const UploadGroupModal: React.FC = () => {
     refreshAll,
     notify,
   } = useLibraryStore();
+
+  const isGlass = uiTheme !== 'classic-dark';
 
   const [mode, setMode] = useState<'group' | 'single'>('group');
   const [title, setTitle] = useState('');
@@ -75,43 +78,56 @@ export const UploadGroupModal: React.FC = () => {
     }
   };
 
+  const inputRadius = isGlass ? 'rounded-xl' : 'rounded-[6px]';
+  const btnRadius = isGlass ? 'rounded-full' : 'rounded-[6px]';
+
   return (
     <div
       onClick={() => !submitting && setUploadModalFiles(null)}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      style={{ background: 'var(--modal-backdrop)' }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
     >
       <form
         onClick={(e) => e.stopPropagation()}
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#1E1F23] p-4 shadow-2xl"
+        className={`lg-popover lg-float-in relative w-full max-w-md p-5 text-[var(--text-primary)] ${
+          isGlass ? 'rounded-[24px]' : 'rounded-xl'
+        }`}
       >
         <div className="mb-3.5 flex items-center justify-between">
-          <h3 className="text-[13px] font-medium text-[#ECEEF2]">
+          <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
             导入 {uploadModalFiles.length} 张图片
           </h3>
           <button
             type="button"
             onClick={() => setUploadModalFiles(null)}
-            className="rounded-[5px] p-1 text-[#7E8490] hover:bg-white/[0.08] hover:text-white"
+            className="rounded-full p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mb-3.5 flex gap-1.5 overflow-x-auto pb-1">
+        <div className="mb-3.5 flex gap-2 overflow-x-auto pb-1">
           {previews.map((url, idx) => (
             <div
               key={idx}
-              className="relative h-14 w-14 shrink-0 overflow-hidden rounded-[5px] border border-white/[0.08] bg-[#141517]"
+              className={`relative h-14 w-14 shrink-0 overflow-hidden border border-[var(--border-subtle)] ${
+                isGlass ? 'rounded-xl' : 'rounded-[5px]'
+              }`}
+              style={{ backgroundColor: 'var(--card-frame-bg)' }}
             >
               <img src={url} alt="" className="h-full w-full object-cover" />
-              <span className="absolute right-1 bottom-0.5 rounded bg-black/70 px-1 text-[9px] text-white">
+              <span className="lg-photo-badge absolute right-1 bottom-1 rounded-full px-1 text-[8.5px]">
                 {idx + 1}
               </span>
             </div>
           ))}
           {uploadModalFiles.length > 8 && (
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-[5px] border border-white/[0.08] bg-[#141517] text-[11px] text-[#8E939F]">
+            <div
+              className={`lg-well flex h-14 w-14 shrink-0 items-center justify-center text-[11px] font-medium text-[var(--text-muted)] ${
+                isGlass ? 'rounded-xl' : 'rounded-[5px]'
+              }`}
+            >
               +{uploadModalFiles.length - 8}
             </div>
           )}
@@ -122,16 +138,20 @@ export const UploadGroupModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode('group')}
-              className={`flex items-start gap-2 rounded-lg border p-2.5 text-left transition-colors ${
+              className={`flex items-start gap-2 border p-2.5 text-left transition-all ${
+                isGlass ? 'rounded-2xl' : 'rounded-lg'
+              } ${
                 mode === 'group'
-                  ? 'border-[#0A84FF] bg-[#0A84FF]/12 text-white'
-                  : 'border-white/[0.08] bg-[#151619] text-[#B4B8C2] hover:border-white/[0.16]'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                  : 'lg-well text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'
               }`}
             >
-              <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#4DA3FF]" />
+              <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
               <div>
-                <div className="text-[12px] font-medium">存为叠图组图</div>
-                <div className="mt-0.5 text-[10.5px] text-[#7D828D]">
+                <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                  存为叠图组图
+                </div>
+                <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
                   叠加展示，统一打标
                 </div>
               </div>
@@ -140,16 +160,20 @@ export const UploadGroupModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode('single')}
-              className={`flex items-start gap-2 rounded-lg border p-2.5 text-left transition-colors ${
+              className={`flex items-start gap-2 border p-2.5 text-left transition-all ${
+                isGlass ? 'rounded-2xl' : 'rounded-lg'
+              } ${
                 mode === 'single'
-                  ? 'border-[#0A84FF] bg-[#0A84FF]/12 text-white'
-                  : 'border-white/[0.08] bg-[#151619] text-[#B4B8C2] hover:border-white/[0.16]'
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                  : 'lg-well text-[var(--text-secondary)] hover:border-[var(--border-subtle)]'
               }`}
             >
-              <ImageIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8E939F]" />
+              <ImageIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               <div>
-                <div className="text-[12px] font-medium">作为散图导入</div>
-                <div className="mt-0.5 text-[10.5px] text-[#7D828D]">
+                <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                  作为散图导入
+                </div>
+                <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
                   生成 {uploadModalFiles.length} 张独立卡片
                 </div>
               </div>
@@ -159,21 +183,21 @@ export const UploadGroupModal: React.FC = () => {
 
         <div className="space-y-2.5 text-[12px]">
           <div>
-            <label className="mb-1 block text-[11px] text-[#7D828D]">标题</label>
+            <label className="mb-1 block text-[11px] text-[var(--text-muted)]">标题</label>
             <input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="h-[30px] w-full rounded-[6px] border border-white/[0.08] bg-[#141518] px-2.5 text-white outline-none focus:border-[#0A84FF]"
+              className={`lg-well h-[32px] w-full px-3 text-[var(--text-primary)] outline-none ${inputRadius}`}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block text-[11px] text-[#7D828D]">文件夹</label>
+              <label className="mb-1 block text-[11px] text-[var(--text-muted)]">文件夹</label>
               <select
                 value={folderId}
                 onChange={(e) => setFolderId(e.target.value)}
-                className="h-[30px] w-full rounded-[6px] border border-white/[0.08] bg-[#141518] px-2 text-white outline-none"
+                className={`lg-well h-[32px] w-full px-2.5 text-[var(--text-primary)] outline-none ${inputRadius}`}
               >
                 <option value="">未分类</option>
                 {folders.map((f) => (
@@ -185,30 +209,30 @@ export const UploadGroupModal: React.FC = () => {
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] text-[#7D828D]">标签</label>
+              <label className="mb-1 block text-[11px] text-[var(--text-muted)]">标签</label>
               <input
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
                 placeholder="空格或逗号分隔"
-                className="h-[30px] w-full rounded-[6px] border border-white/[0.08] bg-[#141518] px-2.5 text-white outline-none focus:border-[#0A84FF]"
+                className={`lg-well h-[32px] w-full px-3 text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none ${inputRadius}`}
               />
             </div>
           </div>
         </div>
 
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
             disabled={submitting}
             onClick={() => setUploadModalFiles(null)}
-            className="rounded-[6px] bg-white/[0.06] px-3.5 py-1.5 text-[12px] text-[#C9CDD6] hover:bg-white/[0.12]"
+            className={`lg-btn-subtle px-4 py-1.5 text-[12px] ${btnRadius}`}
           >
             取消
           </button>
           <button
             type="submit"
             disabled={submitting}
-            className="flex items-center gap-1 rounded-[6px] bg-[#0A84FF] px-3.5 py-1.5 text-[12px] font-medium text-white hover:bg-[#0071E3] disabled:opacity-50"
+            className={`lg-btn-accent flex items-center gap-1 px-4 py-1.5 text-[12px] font-medium disabled:opacity-50 ${btnRadius}`}
           >
             <Check className="h-3.5 w-3.5" />
             <span>{submitting ? '导入中...' : '确认'}</span>

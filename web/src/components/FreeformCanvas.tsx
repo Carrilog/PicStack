@@ -26,6 +26,7 @@ interface NodeState extends CanvasLayoutItem {
 
 export const FreeformCanvas: React.FC = () => {
   const {
+    uiTheme,
     assets,
     activeView,
     activeFolderId,
@@ -41,10 +42,14 @@ export const FreeformCanvas: React.FC = () => {
     notify,
   } = useLibraryStore();
 
+  const isGlass = uiTheme !== 'classic-dark';
+  const isLight = uiTheme === 'glass-light';
+  const topSafeOffset = isGlass ? 76 : 48;
+
   const scope = activeFolderId ? `folder:${activeFolderId}` : `view:${activeView}`;
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const [viewport, setViewport] = useState({ x: 56, y: 48, scale: 1 });
+  const [viewport, setViewport] = useState({ x: 56, y: topSafeOffset, scale: 1 });
   const [nodes, setNodes] = useState<Record<string, NodeState>>({});
   const [hoveredMergeTarget, setHoveredMergeTarget] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -76,8 +81,8 @@ export const FreeformCanvas: React.FC = () => {
   const buildAutoLayout = useCallback((list: AssetItem[]) => {
     const map: Record<string, NodeState> = {};
     const paneW = containerRef.current?.clientWidth || 720;
-    const colW = 224;
-    const rowH = 285;
+    const colW = 228;
+    const rowH = 320;
     const fitCols = Math.max(2, Math.min(4, Math.floor((paneW - 48) / colW)));
     const cols = Math.min(fitCols, Math.max(2, Math.ceil(Math.sqrt(list.length))));
     list.forEach((asset, idx) => {
@@ -198,7 +203,6 @@ export const FreeformCanvas: React.FC = () => {
       return;
     }
 
-    // Marquee Box-Select mode on Freeform Canvas!
     const container = containerRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
@@ -426,7 +430,7 @@ export const FreeformCanvas: React.FC = () => {
   const handleAutoArrange = async () => {
     const fresh = buildAutoLayout(assets);
     setNodes(fresh);
-    setViewport({ x: 56, y: 48, scale: 1 });
+    setViewport({ x: 56, y: topSafeOffset, scale: 1 });
     await api.saveCanvasLayout(scope, Object.values(fresh)).catch(() => {});
     notify('已整齐排列', 'info');
   };
@@ -435,7 +439,7 @@ export const FreeformCanvas: React.FC = () => {
     const el = containerRef.current;
     const list = Object.values(nodes);
     if (!el || list.length === 0) {
-      setViewport({ x: 56, y: 48, scale: 1 });
+      setViewport({ x: 56, y: topSafeOffset, scale: 1 });
       return;
     }
     let minX = Infinity;
@@ -449,17 +453,19 @@ export const FreeformCanvas: React.FC = () => {
       maxY = Math.max(maxY, n.y + (n.isExpanded ? 380 : 260));
     }
     const contentW = Math.max(300, maxX - minX + 100);
-    const contentH = Math.max(300, maxY - minY + 100);
+    const contentH = Math.max(300, maxY - minY + 120);
     const scale = Math.max(
       0.25,
-      Math.min(1.1, Math.min(el.clientWidth / contentW, el.clientHeight / contentH))
+      Math.min(1.1, Math.min(el.clientWidth / contentW, (el.clientHeight - topSafeOffset) / contentH))
     );
     setViewport({
       scale,
       x: (el.clientWidth - contentW * scale) / 2 - (minX - 50) * scale,
-      y: (el.clientHeight - contentH * scale) / 2 - (minY - 50) * scale,
+      y: topSafeOffset / 2 + (el.clientHeight - contentH * scale) / 2 - (minY - 50) * scale,
     });
   };
+
+  const cardRadius = isGlass ? 'rounded-[11px]' : 'rounded-[4px]';
 
   return (
     <div
@@ -477,7 +483,9 @@ export const FreeformCanvas: React.FC = () => {
       {/* Marquee Selection Rectangle on Freeform Canvas */}
       {marquee && (
         <div
-          className="pointer-events-none absolute z-40 rounded-[3px] border border-[#0A84FF]/90 bg-[#0A84FF]/15"
+          className={`pointer-events-none absolute z-40 border border-[var(--accent)] bg-[var(--accent-soft)] backdrop-blur-[2px] ${
+            isGlass ? 'rounded-lg' : 'rounded-[3px]'
+          }`}
           style={{
             left: `${marquee.left}px`,
             top: `${marquee.top}px`,
@@ -487,19 +495,19 @@ export const FreeformCanvas: React.FC = () => {
         />
       )}
 
-      {/* Multi-selection Action Pill above dock when 2+ cards box-selected */}
+      {/* Multi-selection Liquid Glass Action Pill above dock when 2+ cards box-selected */}
       {selectedIds.length >= 2 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-16 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1F2127]/95 px-2.5 py-1.5 text-[12px] text-[#E5E7EB] shadow-2xl backdrop-blur-xl"
+          className="lg-pill lg-float-in absolute bottom-[68px] left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[12px] text-[var(--text-primary)]"
         >
-          <span className="px-2 text-[11.5px] text-[#9CA3AF] tabular-nums">
+          <span className="px-2 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
             已选 {selectedIds.length} 项
           </span>
           <button
             type="button"
             onClick={() => void mergeSelectedIntoGroup()}
-            className="flex items-center gap-1 rounded-full bg-[#0A84FF] px-3 py-1 text-[11.5px] font-medium text-white hover:bg-[#0071E3]"
+            className="lg-btn-accent flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px] font-medium"
           >
             <Layers className="h-3.5 w-3.5" />
             <span>制作组图</span>
@@ -507,7 +515,7 @@ export const FreeformCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => setTagModalTarget({ type: 'assets', assetIds: selectedIds })}
-            className="flex items-center gap-1 rounded-full bg-white/[0.08] px-3 py-1 text-[11.5px] text-[#E5E7EB] hover:bg-white/[0.16]"
+            className="lg-btn-subtle flex items-center gap-1 rounded-full px-3 py-1 text-[11.5px]"
           >
             <Tag className="h-3.5 w-3.5" />
             <span>批量打标签</span>
@@ -515,26 +523,26 @@ export const FreeformCanvas: React.FC = () => {
           <button
             type="button"
             onClick={clearSelection}
-            className="rounded-full p-1 text-[#8E939F] hover:bg-white/[0.08] hover:text-white"
+            className="rounded-full p-1 text-[var(--text-muted)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
           >
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Minimal Translucent Bottom Control Pill */}
+      {/* Sculpted Liquid Glass Bottom Control Pill */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-5 left-1/2 z-30 flex h-[34px] -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/[0.09] bg-[#1E2025]/90 px-2 text-[11.5px] text-[#C9CDD6] shadow-2xl backdrop-blur-xl"
+        className="lg-pill absolute bottom-5 left-1/2 z-30 flex h-[38px] -translate-x-1/2 items-center gap-0.5 rounded-full px-2 text-[11.5px] text-[var(--text-secondary)]"
       >
         <button
           type="button"
           onClick={() => setCanvasTool('select')}
           title="框选模式（左键拖拽框选多图）"
-          className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] ${
+          className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-all ${
             canvasTool === 'select'
-              ? 'bg-white/[0.14] text-white font-medium'
-              : 'text-[#8E939F] hover:text-white'
+              ? 'lg-active-item font-medium'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
           <BoxSelect className="h-3.5 w-3.5" />
@@ -544,31 +552,32 @@ export const FreeformCanvas: React.FC = () => {
           type="button"
           onClick={() => setCanvasTool('pan')}
           title="抓手平移模式（或按住 Option 拖动）"
-          className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] ${
+          className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-all ${
             canvasTool === 'pan'
-              ? 'bg-white/[0.14] text-white font-medium'
-              : 'text-[#8E939F] hover:text-white'
+              ? 'lg-active-item font-medium'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Hand className="h-3.5 w-3.5" />
           <span>平移</span>
         </button>
 
-        <div className="mx-1 h-3.5 w-px bg-white/[0.1]" />
+        <div className="mx-1 h-3.5 w-px bg-[var(--border-hairline)]" />
+
         <button
           type="button"
           onClick={() =>
             setViewport((v) => ({ ...v, scale: Math.max(0.2, v.scale * 0.85) }))
           }
           title="缩小"
-          className="rounded-full p-1.5 hover:bg-white/[0.08] hover:text-white"
+          className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
         >
           <ZoomOut className="h-3.5 w-3.5" strokeWidth={1.7} />
         </button>
         <button
           type="button"
           onClick={() => setViewport((v) => ({ ...v, scale: 1 }))}
-          className="min-w-[44px] rounded-full px-1.5 py-0.5 text-center text-[11px] tabular-nums hover:bg-white/[0.08] hover:text-white"
+          className="min-w-[44px] rounded-full px-1.5 py-0.5 text-center text-[11px] text-[var(--text-primary)] tabular-nums transition-colors hover:bg-[var(--hover-surface)]"
         >
           {Math.round(viewport.scale * 100)}%
         </button>
@@ -578,17 +587,17 @@ export const FreeformCanvas: React.FC = () => {
             setViewport((v) => ({ ...v, scale: Math.min(3, v.scale * 1.18) }))
           }
           title="放大"
-          className="rounded-full p-1.5 hover:bg-white/[0.08] hover:text-white"
+          className="rounded-full p-1.5 transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
         >
           <ZoomIn className="h-3.5 w-3.5" strokeWidth={1.7} />
         </button>
 
-        <div className="mx-1 h-3.5 w-px bg-white/[0.1]" />
+        <div className="mx-1 h-3.5 w-px bg-[var(--border-hairline)]" />
 
         <button
           type="button"
           onClick={handleFitView}
-          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] hover:bg-white/[0.08] hover:text-white"
+          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
         >
           <Maximize className="h-3 w-3" strokeWidth={1.7} />
           <span>适配</span>
@@ -596,7 +605,7 @@ export const FreeformCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => void handleAutoArrange()}
-          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] hover:bg-white/[0.08] hover:text-white"
+          className="flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
         >
           <LayoutGrid className="h-3 w-3" strokeWidth={1.7} />
           <span>整理</span>
@@ -628,7 +637,7 @@ export const FreeformCanvas: React.FC = () => {
                 ]
               : asset.images;
 
-          // EXPANDED GROUP BOARD ON CANVAS
+          // EXPANDED LIQUID GLASS GROUP BOARD ON CANVAS
           if (isGroup && node.isExpanded) {
             const isRow = node.spreadLayout === 'row';
             const gridCols =
@@ -649,19 +658,17 @@ export const FreeformCanvas: React.FC = () => {
                   width: `${expandedWidth}px`,
                   zIndex: node.zIndex,
                 }}
-                className={`absolute rounded-xl border bg-[#1B1D20]/96 p-2.5 shadow-[0_24px_64px_rgba(0,0,0,0.72)] backdrop-blur-md ${
-                  isSelected
-                    ? 'border-[#0A84FF]/80 ring-1 ring-[#0A84FF]/30'
-                    : 'border-white/[0.1] hover:border-white/[0.18]'
-                }`}
+                className={`lg-popover absolute p-3 ${
+                  isGlass ? 'rounded-2xl' : 'rounded-xl'
+                } ${isSelected ? 'ring-2 ring-[var(--accent)]' : ''}`}
               >
-                <div className="mb-2 flex items-center justify-between gap-2 cursor-move px-0.5">
+                <div className="mb-2.5 flex cursor-move items-center justify-between gap-2 px-0.5">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="flex items-center gap-1 rounded-[4px] bg-white/[0.08] px-1.5 py-[2px] text-[10.5px] font-medium text-[#D8DBE2]">
-                      <Layers className="h-3 w-3 text-[#8E939F]" />
+                    <span className="flex items-center gap-1 rounded-full bg-[var(--chip-bg)] px-2 py-[2px] text-[10.5px] font-medium text-[var(--text-primary)]">
+                      <Layers className="h-3 w-3 text-[var(--accent)]" />
                       {orderedImages.length}
                     </span>
-                    <span className="truncate text-[12px] font-medium text-[#ECEEF2]">
+                    <span className="truncate text-[12px] font-medium text-[var(--text-primary)]">
                       {asset.title || '未命名组图'}
                     </span>
                   </div>
@@ -674,10 +681,10 @@ export const FreeformCanvas: React.FC = () => {
                       type="button"
                       onClick={(e) => setSpreadLayout(asset.id, 'grid', e)}
                       title="网格平铺"
-                      className={`rounded-[4px] p-1 ${
+                      className={`rounded-full p-1 transition-all ${
                         !isRow
-                          ? 'bg-white/[0.12] text-white'
-                          : 'text-[#7E8490] hover:bg-white/[0.07] hover:text-white'
+                          ? 'lg-active-item'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <Grid2x2 className="h-3.5 w-3.5" />
@@ -686,10 +693,10 @@ export const FreeformCanvas: React.FC = () => {
                       type="button"
                       onClick={(e) => setSpreadLayout(asset.id, 'row', e)}
                       title="横向胶片平铺"
-                      className={`rounded-[4px] p-1 ${
+                      className={`rounded-full p-1 transition-all ${
                         isRow
-                          ? 'bg-white/[0.12] text-white'
-                          : 'text-[#7E8490] hover:bg-white/[0.07] hover:text-white'
+                          ? 'lg-active-item'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <Rows3 className="h-3.5 w-3.5" />
@@ -701,14 +708,14 @@ export const FreeformCanvas: React.FC = () => {
                         openLightbox(asset.id, 0);
                       }}
                       title="灯箱查看原图"
-                      className="rounded-[4px] p-1 text-[#7E8490] hover:bg-white/[0.07] hover:text-white"
+                      className="rounded-full p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]"
                     >
                       <Maximize2 className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={(e) => toggleExpandGroup(asset.id, e)}
-                      className="ml-1 flex items-center gap-1 rounded-[5px] bg-white/[0.1] px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/[0.18]"
+                      className="lg-btn-subtle ml-1 flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
                     >
                       <Minimize2 className="h-3 w-3" />
                       <span>叠起</span>
@@ -730,9 +737,10 @@ export const FreeformCanvas: React.FC = () => {
                     <div
                       key={img.id}
                       onClick={() => openLightbox(asset.id, idx)}
-                      className={`group relative overflow-hidden rounded-[5px] bg-[#131416] border border-white/[0.07] cursor-pointer hover:border-white/[0.3] ${
-                        isRow ? 'h-40 w-32 shrink-0' : 'aspect-[4/5]'
-                      }`}
+                      className={`group relative cursor-pointer overflow-hidden border border-[var(--border-hairline)] transition-all hover:border-[var(--accent-ring)] ${
+                        isGlass ? 'rounded-xl' : 'rounded-[5px]'
+                      } ${isRow ? 'h-40 w-32 shrink-0' : 'aspect-[4/5]'}`}
+                      style={{ backgroundColor: 'var(--card-frame-bg)' }}
                     >
                       <img
                         src={img.thumbUrl}
@@ -740,7 +748,7 @@ export const FreeformCanvas: React.FC = () => {
                         draggable={false}
                         className="h-full w-full object-cover"
                       />
-                      <span className="absolute top-1 left-1 rounded-[3px] bg-black/60 px-1 text-[9.5px] text-white/90 backdrop-blur-sm">
+                      <span className="lg-photo-badge absolute top-1.5 left-1.5 rounded-full px-1.5 py-[1px] text-[9.5px]">
                         {idx + 1}
                       </span>
                     </div>
@@ -779,11 +787,14 @@ export const FreeformCanvas: React.FC = () => {
               <div className="relative w-full" style={{ aspectRatio: String(ratio) }}>
                 {isGroup && back2 && (
                   <div
-                    className="stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden rounded-[4px] border border-white/[0.14] bg-[#22242A] shadow-[0_8px_18px_rgba(0,0,0,0.55)] group-hover:translate-x-[8px] group-hover:rotate-[5.8deg]"
+                    className={`stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden border group-hover:translate-x-[8px] group-hover:rotate-[5.8deg] ${cardRadius}`}
                     style={{
+                      backgroundColor: 'var(--card-back-bg)',
+                      borderColor: 'var(--card-border)',
+                      boxShadow: 'var(--card-shadow)',
                       transform: 'translate(5px, 2px) rotate(3.8deg) scale(0.97)',
                       zIndex: 1,
-                      filter: 'brightness(0.74)',
+                      filter: isLight ? 'brightness(0.92)' : 'brightness(0.74)',
                     }}
                   >
                     <img
@@ -797,11 +808,14 @@ export const FreeformCanvas: React.FC = () => {
 
                 {isGroup && back1 && (
                   <div
-                    className="stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden rounded-[4px] border border-white/[0.18] bg-[#25272E] shadow-[0_8px_18px_rgba(0,0,0,0.55)] group-hover:-translate-x-[8px] group-hover:-rotate-[5.4deg]"
+                    className={`stack-layer-transition pointer-events-none absolute inset-0 overflow-hidden border group-hover:-translate-x-[8px] group-hover:-rotate-[5.4deg] ${cardRadius}`}
                     style={{
+                      backgroundColor: 'var(--card-back-bg)',
+                      borderColor: 'var(--card-group-border)',
+                      boxShadow: 'var(--card-shadow)',
                       transform: 'translate(-4px, 2px) rotate(-3.2deg) scale(0.985)',
                       zIndex: 2,
-                      filter: 'brightness(0.84)',
+                      filter: isLight ? 'brightness(0.96)' : 'brightness(0.84)',
                     }}
                   >
                     <img
@@ -814,13 +828,22 @@ export const FreeformCanvas: React.FC = () => {
                 )}
 
                 <div
-                  className={`relative z-10 h-full w-full overflow-hidden rounded-[4px] bg-[#1E2025] ${
+                  className={`relative z-10 h-full w-full overflow-hidden border ${cardRadius} ${
                     isMergeTarget
-                      ? 'ring-2 ring-[#0A84FF] shadow-[0_0_26px_rgba(10,132,255,0.6)] scale-[1.03]'
+                      ? 'scale-[1.03] border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_26px_rgba(10,132,255,0.6)]'
                       : isSelected
-                        ? 'eagle-selected-ring'
-                        : 'border border-white/[0.18] shadow-[0_10px_26px_rgba(0,0,0,0.55)]'
+                        ? 'eagle-selected-ring border-transparent'
+                        : ''
                   }`}
+                  style={
+                    !isMergeTarget && !isSelected
+                      ? {
+                          backgroundColor: 'var(--card-frame-bg)',
+                          borderColor: 'var(--card-group-border)',
+                          boxShadow: 'var(--card-group-shadow)',
+                        }
+                      : { backgroundColor: 'var(--card-frame-bg)' }
+                  }
                 >
                   {front && (
                     <img
@@ -832,8 +855,14 @@ export const FreeformCanvas: React.FC = () => {
                   )}
 
                   {isGroup && (
-                    <div className="pointer-events-none absolute top-1.5 right-1.5 flex items-center gap-1 rounded-[4px] bg-black/58 px-1.5 py-[2px] text-[10px] font-medium text-white backdrop-blur-md">
-                      <Layers className="h-[10px] w-[10px] text-white/80" />
+                    <div
+                      className={`pointer-events-none absolute top-2 right-2 flex items-center gap-1 text-[10px] font-medium ${
+                        isGlass
+                          ? 'lg-photo-badge rounded-full px-2 py-[2px]'
+                          : 'rounded-[4px] bg-black/58 px-1.5 py-[2px] text-white backdrop-blur-md'
+                      }`}
+                    >
+                      <Layers className="h-[10px] w-[10px] text-white/85" />
                       <span>{orderedImages.length}</span>
                     </div>
                   )}
@@ -841,13 +870,13 @@ export const FreeformCanvas: React.FC = () => {
                   {/* Clean hover actions */}
                   <div
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="absolute inset-x-1.5 bottom-1.5 flex items-center justify-between opacity-0 transition-opacity group-hover:opacity-100"
+                    className="absolute inset-x-2 bottom-2 flex items-center justify-between opacity-0 transition-opacity group-hover:opacity-100"
                   >
                     {isGroup ? (
                       <button
                         type="button"
                         onClick={(e) => toggleExpandGroup(asset.id, e)}
-                        className="flex items-center gap-1 rounded-[5px] bg-black/70 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-md hover:bg-[#0A84FF]"
+                        className="lg-photo-badge flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium transition-colors hover:bg-[#0A84FF]"
                       >
                         <Expand className="h-3 w-3" />
                         <span>展开</span>
@@ -862,16 +891,16 @@ export const FreeformCanvas: React.FC = () => {
                         e.stopPropagation();
                         openLightbox(asset.id, 0);
                       }}
-                      className="flex h-6 w-6 items-center justify-center rounded-[5px] bg-black/70 text-white backdrop-blur-md hover:bg-black/90"
+                      className="lg-photo-badge flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-[#0A84FF]"
                     >
                       <Maximize2 className="h-3 w-3" />
                     </button>
                   </div>
 
                   {isMergeTarget && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0A84FF]/30 backdrop-blur-[2px]">
-                      <span className="flex items-center gap-1 rounded-full bg-[#141518]/92 px-2.5 py-1 text-[11px] font-medium text-white">
-                        <Sparkles className="h-3 w-3 text-[#60A5FA]" />
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0A84FF]/30 backdrop-blur-[3px]">
+                      <span className="lg-photo-badge flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-white">
+                        <Sparkles className="h-3 w-3 text-[#7CC4FF]" />
                         叠成组图
                       </span>
                     </div>
@@ -882,12 +911,14 @@ export const FreeformCanvas: React.FC = () => {
                 <div
                   onPointerDown={(e) => startResizeNode(asset.id, e)}
                   title="调整大小"
-                  className="absolute -right-1 -bottom-1 z-20 h-3 w-3 cursor-nwse-resize rounded-full border border-white/50 bg-[#0A84FF] opacity-0 transition-opacity group-hover:opacity-100"
+                  className="absolute -right-1 -bottom-1 z-20 h-3 w-3 cursor-nwse-resize rounded-full border border-white/70 bg-[var(--accent)] opacity-0 shadow-md transition-opacity group-hover:opacity-100"
                 />
               </div>
 
-              <div className="mt-1.5 px-1 text-center">
-                <div className="truncate text-[11.5px] text-[#D6D9E0]">{asset.title}</div>
+              <div className="mt-2 px-1 text-center">
+                <div className="truncate text-[11.5px] text-[var(--text-primary)]">
+                  {asset.title}
+                </div>
               </div>
             </div>
           );

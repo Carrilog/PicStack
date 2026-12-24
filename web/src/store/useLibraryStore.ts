@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { api, loadOfflineSnapshot, saveOfflineSnapshot } from '../api/client';
+import {
+  api,
+  getOfflineCacheStats,
+  loadOfflineSnapshot,
+  saveOfflineSnapshot,
+  type OfflineCacheStats,
+  type OfflineSnapshot,
+} from '../api/client';
 import type {
   AssetItem,
   DisplayMode,
@@ -8,7 +15,197 @@ import type {
   SmartView,
   SortBy,
   TagItem,
+  UiTheme,
 } from '../types';
+
+function hexToRgb(hex: string): [number, number, number] | null {
+  if (!hex || typeof hex !== 'string') return null;
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return null;
+  const num = parseInt(clean, 16);
+  if (Number.isNaN(num)) return null;
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function colorDistance(hexA: string, hexB: string): number {
+  const a = hexToRgb(hexA);
+  const b = hexToRgb(hexB);
+  if (!a || !b) return Infinity;
+  const dr = a[0] - b[0];
+  const dg = a[1] - b[1];
+  const db = a[2] - b[2];
+  return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function getSubtreeFolderIds(folders: FolderItem[], rootId: string): Set<string> {
+  const childrenMap = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentId) continue;
+    const list = childrenMap.get(f.parentId) || [];
+    list.push(f.id);
+    childrenMap.set(f.parentId, list);
+  }
+  const visited = new Set<string>();
+  const stack = [rootId];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    for (const kid of childrenMap.get(cur) || []) {
+      stack.push(kid);
+    }
+  }
+  return visited;
+}
+
+function filterAssetsOffline(snap: OfflineSnapshot, s: LibraryState): AssetItem[] {
+  let list = [...snap.assets];
+
+  if (s.activeFolderId) {
+    const folderIds = getSubtreeFolderIds(snap.folders, s.activeFolderId);
+    list = list.filter((a) => a.folderId && folderIds.has(a.folderId));
+  } else if (s.activeView === 'trash') {
+    return [];
+  } else if (s.activeView === 'groups') {
+    list = list.filter((a) => a.isGroup);
+  } else if (s.activeView === 'uncategorized') {
+    list = list.filter((a) => !a.folderId);
+  } else if (s.activeView === 'untagged') {
+    list = list.filter(
+      (a) =>
+        a.tags.length === 0 &&
+        a.images.every((img) => !img.tags || img.tags.length === 0)
+    );
+  }
+
+  if (s.filterType === 'group') {
+    list = list.filter((a) => a.isGroup);
+  } else if (s.filterType === 'single') {
+    list = list.filter((a) => !a.isGroup);
+  }
+
+  if (s.filterMinRating > 0) {
+    list = list.filter((a) => (a.rating || 0) >= s.filterMinRating);
+  }
+
+  if (s.filterExt.trim()) {
+    const extLower = s.filterExt.trim().toLowerCase();
+    list = list.filter((a) =>
+      a.images.some((img) => (img.ext || '').toLowerCase() === extLower)
+    );
+  }
+
+  if (s.searchQuery.trim()) {
+    const q = s.searchQuery.trim().toLowerCase();
+    list = list.filter(
+      (a) =>
+        (a.title || '').toLowerCase().includes(q) ||
+        (a.description || '').toLowerCase().includes(q) ||
+        (a.author || '').toLowerCase().includes(q) ||
+        (a.aiDescription || '').toLowerCase().includes(q) ||
+        a.tags.some((t) => t.name.toLowerCase().includes(q)) ||
+        a.images.some(
+          (img) =>
+            (img.caption || '').toLowerCase().includes(q) ||
+            (img.tags || []).some((t) => t.name.toLowerCase().includes(q))
+        )
+    );
+  }
+
+  if (s.filterTagIds.length > 0) {
+    list = list.filter((a) => {
+      const assetTagSet = new Set<string>(a.tags.map((t) => t.id));
+      for (const img of a.images) {
+        for (const t of img.tags || []) assetTagSet.add(t.id);
+      }
+      return s.filterTagIds.every((tid) => assetTagSet.has(tid));
+    });
+  }
+
+  if (s.filterColor.trim()) {
+    const target = s.filterColor.trim();
+    return list
+      .map((asset) => {
+        const allColors = [
+          ...(asset.dominantColors || []),
+          ...asset.images.flatMap((img) => img.colors || []),
+        ];
+        let minDist = Infinity;
+        for (const c of allColors) {
+          const d = colorDistance(c, target);
+          if (d < minDist) minDist = d;
+        }
+        return { asset, minDist };
+      })
+      .filter((x) => x.minDist <= 85)
+      .sort((a, b) => a.minDist - b.minDist)
+      .map((x) => x.asset);
+  }
+
+  if (s.activeView === 'random') {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
+  if (s.activeView === 'recent') {
+    return list.sort(
+      (a, b) =>
+        (b.lastViewedAt || b.updatedAt || b.createdAt) -
+        (a.lastViewedAt || a.updatedAt || a.createdAt)
+    );
+  }
+
+  const dir = s.sortDir === 'asc' ? 1 : -1;
+  list.sort((a, b) => {
+    switch (s.sortBy) {
+      case 'title':
+        return (a.title || '').localeCompare(b.title || '', 'zh-CN') * dir;
+      case 'rating':
+        return ((a.rating || 0) - (b.rating || 0)) * dir;
+      case 'image_count':
+        return ((a.imageCount || 0) - (b.imageCount || 0)) * dir;
+      case 'updated_at':
+        return ((a.updatedAt || 0) - (b.updatedAt || 0)) * dir;
+      case 'created_at':
+      default:
+        return ((a.createdAt || 0) - (b.createdAt || 0)) * dir;
+    }
+  });
+
+  return list;
+}
+
+const UI_THEME_STORAGE_KEY = 'picstack:ui-theme';
+
+function loadInitialUiTheme(): UiTheme {
+  if (typeof window === 'undefined') return 'glass-dark';
+  try {
+    const saved = window.localStorage.getItem(UI_THEME_STORAGE_KEY);
+    if (saved === 'glass-dark' || saved === 'glass-light' || saved === 'classic-dark') {
+      return saved;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+  return 'glass-dark';
+}
+
+export function applyDocumentTheme(theme: UiTheme) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.dataset.electron = window.picstackDesktop?.isElectron ? 'true' : 'false';
+  root.classList.toggle('dark', theme !== 'glass-light');
+
+  const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.content =
+      theme === 'glass-light' ? '#edf1f8' : theme === 'glass-dark' ? '#0b0e14' : '#141517';
+  }
+}
 
 interface NavState {
   view: SmartView;
@@ -32,6 +229,7 @@ interface LibraryState {
   isOffline: boolean;
   isLoading: boolean;
   syncVersion: number;
+  offlineCacheStats: OfflineCacheStats | null;
 
   // Navigation
   activeView: SmartView;
@@ -40,6 +238,7 @@ interface LibraryState {
   historyIndex: number;
 
   // Display & Filters
+  uiTheme: UiTheme;
   displayMode: DisplayMode;
   cardScale: number; // 140..360 px
   showFilterBar: boolean;
@@ -74,11 +273,13 @@ interface LibraryState {
   refreshAssets: () => Promise<void>;
   refreshMeta: () => Promise<void>;
   refreshAll: () => Promise<void>;
+  refreshOfflineStats: () => Promise<void>;
 
   navigate: (view: SmartView, folderId?: string | null) => void;
   goBack: () => void;
   goForward: () => void;
 
+  setUiTheme: (theme: UiTheme) => void;
   setDisplayMode: (mode: DisplayMode) => void;
   setCardScale: (scale: number) => void;
   toggleFilterBar: () => void;
@@ -129,22 +330,28 @@ const emptyStats: LibraryStats = {
 
 let toastSeq = 1;
 
+const initialUiTheme = loadInitialUiTheme();
+applyDocumentTheme(initialUiTheme);
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   libraryName: 'PicStack 叠图库',
   isOffline: false,
   isLoading: true,
   syncVersion: 1,
+  offlineCacheStats: null,
 
   activeView: 'all',
   activeFolderId: null,
   history: [{ view: 'all', folderId: null }],
   historyIndex: 0,
 
+  uiTheme: initialUiTheme,
   displayMode: 'masonry',
   cardScale: 170,
   showFilterBar: false,
   showSidebar: true,
-  showInspector: true,
+  showInspector:
+    typeof window !== 'undefined' ? window.innerWidth >= 1180 : true,
   searchQuery: '',
   filterTagIds: [],
   filterType: 'all',
@@ -177,8 +384,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }, 3200);
   },
 
+  refreshOfflineStats: async () => {
+    try {
+      const stats = await getOfflineCacheStats();
+      set({ offlineCacheStats: stats });
+    } catch {
+      // ignore
+    }
+  },
+
   bootstrap: async () => {
     set({ isLoading: true });
+    void get().refreshOfflineStats();
     try {
       const [health, foldersRes, tagsRes] = await Promise.all([
         api.getHealth(),
@@ -199,6 +416,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       const st = get();
       if (st.activeView === 'all' && !st.activeFolderId && !st.searchQuery) {
         saveOfflineSnapshot({
+          libraryName: st.libraryName,
           folders: st.folders,
           tags: st.tags,
           assets: st.assets,
@@ -206,11 +424,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           syncVersion: st.syncVersion,
           savedAt: Date.now(),
         });
+        void get().refreshOfflineStats();
       }
     } catch {
       const snap = loadOfflineSnapshot();
       if (snap) {
         set({
+          libraryName: snap.libraryName || get().libraryName,
           folders: snap.folders,
           tags: snap.tags,
           assets: snap.assets,
@@ -219,7 +439,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
           isOffline: true,
           isLoading: false,
         });
-        get().notify('当前处于离线模式，正在浏览手机本地缓存图库', 'info');
+        get().notify('当前处于离线模式，正在浏览本机已缓存图库', 'info');
       } else {
         set({ isOffline: true, isLoading: false });
       }
@@ -280,32 +500,15 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     } catch {
       const snap = loadOfflineSnapshot();
       if (snap) {
-        // Basic client-side offline filter
-        let filtered = snap.assets;
-        if (s.activeFolderId) {
-          filtered = filtered.filter((a) => a.folderId === s.activeFolderId);
-        } else if (s.activeView === 'groups') {
-          filtered = filtered.filter((a) => a.isGroup);
-        } else if (s.activeView === 'uncategorized') {
-          filtered = filtered.filter((a) => !a.folderId);
-        } else if (s.activeView === 'untagged') {
-          filtered = filtered.filter((a) => a.tags.length === 0);
-        }
-        if (s.searchQuery.trim()) {
-          const q = s.searchQuery.toLowerCase();
-          filtered = filtered.filter(
-            (a) =>
-              a.title.toLowerCase().includes(q) ||
-              a.description.toLowerCase().includes(q) ||
-              a.tags.some((t) => t.name.toLowerCase().includes(q))
-          );
-        }
-        if (s.filterTagIds.length > 0) {
-          filtered = filtered.filter((a) =>
-            s.filterTagIds.every((tid) => a.tags.some((t) => t.id === tid))
-          );
-        }
-        set({ assets: filtered, isOffline: true, isLoading: false });
+        const filtered = filterAssetsOffline(snap, s);
+        const existingSet = new Set(filtered.map((a) => a.id));
+        const keptSelection = s.selectedIds.filter((id) => existingSet.has(id));
+        set({
+          assets: filtered,
+          selectedIds: keptSelection,
+          isOffline: true,
+          isLoading: false,
+        });
       } else {
         set({ isLoading: false, isOffline: true });
       }
@@ -356,6 +559,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       selectedIds: [],
     });
     void get().refreshAssets();
+  },
+
+  setUiTheme: (theme) => {
+    try {
+      window.localStorage.setItem(UI_THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore
+    }
+    applyDocumentTheme(theme);
+    void window.picstackDesktop?.setTheme?.(theme).catch(() => {});
+    set({ uiTheme: theme });
   },
 
   setDisplayMode: (mode) => set({ displayMode: mode }),

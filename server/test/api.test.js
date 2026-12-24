@@ -302,10 +302,246 @@ test('Safe overwrite-upgrade migration preserves v1.0.0 user database and create
       store.addMediaTags('img_old', ['升级后新标签']);
       const after = store.getAssetById('ast_old');
       assert.equal(after.images[0].tags[0].name, '升级后新标签');
+      assert.equal(after.aiTagged, false);
+      assert.equal(after.taggingStatus, 'untagged');
     } finally {
       store.db.close();
     }
   } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Agent API v1.2: tagging status tracking, overwrite guard (409 unless force), partial groups, taxonomy & split preservation', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picstack-agent-guard-'));
+  const { app, close } = createApp({ dataDir: tempDir, port: 0 });
+
+  const server = await new Promise((resolve) => {
+    const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Seed a 2-image stacked group that already has noisy Xiaohongshu import tags (NOT AI-tagged!)
+    const img1 = await makeTestPng(120, 180, 90, 200, 260);
+    const img2 = await makeTestPng(80, 120, 210, 200, 260);
+    const ingestRes = await fetch(`${baseUrl}/api/v1/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'group',
+        title: '街拍测试组图',
+        sourceType: 'xiaohongshu',
+        tags: ['一公里摄影大赛', '@摄影薯'],
+        images: [
+          { dataUrl: `data:image/png;base64,${img1.toString('base64')}`, originalName: 's1.png' },
+          { dataUrl: `data:image/png;base64,${img2.toString('base64')}`, originalName: 's2.png' },
+        ],
+      }),
+    });
+    assert.equal(ingestRes.status, 201);
+    const group = (await ingestRes.json()).assets[0];
+    const [photoA, photoB] = group.images;
+
+    // 1. Schema advertises taggingProtocol
+    const schema = await (await fetch(`${baseUrl}/api/v1/agent/schema`)).json();
+    assert.equal(schema.version, '1.2.0');
+    assert.equal(schema.taggingProtocol.defaultBehavior, 'skip_already_tagged');
+    assert.equal(schema.taggingProtocol.overwriteStatusCode, 409);
+
+    // 2. Despite noisy XHS tags, tagging-status & needs_tagging queue must treat everything as pending!
+    const statusBefore = await (await fetch(`${baseUrl}/api/v1/agent/tagging-status`)).json();
+    assert.equal(statusBefore.summary.totalAssets, 1);
+    assert.equal(statusBefore.summary.pendingAssets, 1);
+    assert.equal(statusBefore.summary.totalImages, 2);
+    assert.equal(statusBefore.summary.pendingImages, 2);
+
+    const pendingQueue = await (
+      await fetch(`${baseUrl}/api/v1/agent/queue?scope=images&filter=needs_tagging`)
+    ).json();
+    assert.equal(pendingQueue.total, 2);
+
+    // 3. First agent annotates group + photoA only (leaving photoB pending -> partial group!)
+    const firstTagRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/annotate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        aiDescription: '街拍测试组图总览',
+        replaceTags: ['人像', '室外', '街拍'],
+        taggedBy: 'ant-1',
+        tagVersion: 'v1',
+        imageAnnotations: [
+          {
+            imageId: photoA.id,
+            aiDescription: '第一张蹲姿街拍',
+            replaceTags: ['人像', '室外', '街拍', '蹲姿'],
+          },
+        ],
+      }),
+    });
+    assert.equal(firstTagRes.status, 200);
+    const firstTagJson = await firstTagRes.json();
+    assert.equal(firstTagJson.asset.taggingStatus, 'partial');
+    assert.equal(firstTagJson.asset.taggedImageCount, 1);
+    assert.equal(firstTagJson.asset.pendingImageCount, 1);
+
+    // 4. Another agent tries to re-tag photoA WITHOUT force -> MUST get 409 and NOT overwrite!
+    const dupImgRes = await fetch(`${baseUrl}/api/v1/agent/images/${photoA.id}/annotate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        aiDescription: '错误覆盖描述',
+        replaceTags: ['错误标签'],
+        taggedBy: 'ant-2',
+      }),
+    });
+    assert.equal(dupImgRes.status, 409);
+    const dupImgJson = await dupImgRes.json();
+    assert.equal(dupImgJson.skipped, true);
+    assert.equal(dupImgJson.reason, 'already_tagged');
+    assert.equal(dupImgJson.aiTaggedBy, 'ant-1');
+
+    // Verify photoA's original tags were untouched
+    const inspectA = await (await fetch(`${baseUrl}/api/v1/agent/images/${photoA.id}`)).json();
+    assert.ok(inspectA.image.tags.some((t) => t.name === '蹲姿'));
+    assert.ok(!inspectA.image.tags.some((t) => t.name === '错误标签'));
+
+    // 5. Partial group queue still surfaces the group & photoB only!
+    const pendingImgsAfterA = await (
+      await fetch(`${baseUrl}/api/v1/agent/queue?scope=images&filter=needs_tagging`)
+    ).json();
+    assert.equal(pendingImgsAfterA.total, 1);
+    assert.equal(pendingImgsAfterA.items[0].id, photoB.id);
+
+    const pendingAssetsAfterA = await (
+      await fetch(`${baseUrl}/api/v1/agent/queue?scope=assets&filter=needs_tagging`)
+    ).json();
+    assert.equal(pendingAssetsAfterA.total, 1);
+    assert.equal(pendingAssetsAfterA.items[0].taggingStatus, 'partial');
+
+    // 6. Second agent sends group batch with BOTH photoA & photoB without force -> skips photoA + asset, tags ONLY photoB!
+    const partialRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/annotate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        replaceTags: ['不应该覆盖组标签'],
+        taggedBy: 'ant-2',
+        imageAnnotations: [
+          { imageId: photoA.id, replaceTags: ['不应覆盖A'] },
+          { imageId: photoB.id, aiDescription: '第二张站姿回眸', replaceTags: ['人像', '室外', '街拍', '回眸'] },
+        ],
+      }),
+    });
+    assert.equal(partialRes.status, 200);
+    const partialJson = await partialRes.json();
+    assert.equal(partialJson.assetSkipped, true);
+    assert.deepEqual(partialJson.skippedImageIds, [photoA.id]);
+    assert.deepEqual(partialJson.annotatedImageIds, [photoB.id]);
+    assert.equal(partialJson.asset.taggingStatus, 'tagged');
+    assert.ok(partialJson.asset.tags.some((t) => t.name === '街拍'));
+    assert.ok(!partialJson.asset.tags.some((t) => t.name === '不应该覆盖组标签'));
+
+    // 7. Now whole group is tagged -> re-tagging asset without force returns 409!
+    const dupAssetRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/annotate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replaceTags: ['强行改写'], taggedBy: 'ant-3' }),
+    });
+    assert.equal(dupAssetRes.status, 409);
+
+    // 8. Batch check endpoint reports everything already tagged
+    const checkRes = await (
+      await fetch(`${baseUrl}/api/v1/agent/tagging-status/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assetIds: [group.id], imageIds: [photoA.id, photoB.id] }),
+      })
+    ).json();
+    assert.deepEqual(checkRes.alreadyTaggedAssetIds, [group.id]);
+    assert.deepEqual(checkRes.pendingAssetIds, []);
+    assert.equal(checkRes.alreadyTaggedImageIds.length, 2);
+    assert.equal(checkRes.pendingImageIds.length, 0);
+
+    // 9. Explicit force: true overrides as requested by user
+    const forceRes = await fetch(`${baseUrl}/api/v1/agent/images/${photoA.id}/annotate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        aiDescription: '用户要求重标后的新描述',
+        replaceTags: ['人像', '室外', '公园草坪'],
+        taggedBy: 'ant-3',
+        tagVersion: 'v2',
+        force: true,
+      }),
+    });
+    assert.equal(forceRes.status, 200);
+    const forceJson = await forceRes.json();
+    assert.equal(forceJson.image.aiTaggedBy, 'ant-3');
+    assert.equal(forceJson.image.aiTagVersion, 'v2');
+    assert.ok(forceJson.image.tags.some((t) => t.name === '公园草坪'));
+
+    // 10. Taxonomy endpoint returns live tags cleanly
+    const taxonomy = await (await fetch(`${baseUrl}/api/v1/agent/taxonomy`)).json();
+    assert.equal(taxonomy.ok, true);
+    assert.ok(taxonomy.allTagNames.includes('公园草坪'));
+
+    // 10.5. Dedicated scoring/rating endpoint & unrated queue (decoupled from tag guard!)
+    const unratedQueue = await (
+      await fetch(`${baseUrl}/api/v1/agent/queue?scope=assets&filter=unrated`)
+    ).json();
+    assert.equal(unratedQueue.total, 1);
+
+    const rateRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/rate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rating: 5,
+        scoreReason: '光影与情绪极佳',
+        scoreDimensions: { lighting: 5, composition: 5, pose: 4.5 },
+        ratedBy: 'ant-scorer',
+      }),
+    });
+    assert.equal(rateRes.status, 200);
+    const rateJson = await rateRes.json();
+    assert.equal(rateJson.rating, 5);
+    assert.equal(rateJson.scoring.ratedBy, 'ant-scorer');
+    // Existing tags untouched
+    assert.ok(rateJson.asset.tags.some((t) => t.name === '街拍'));
+
+    // Re-rating without force -> 409 already_rated
+    const dupRateRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/rate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 2, ratedBy: 'other-ant' }),
+    });
+    assert.equal(dupRateRes.status, 409);
+    const dupRateJson = await dupRateRes.json();
+    assert.equal(dupRateJson.reason, 'already_rated');
+
+    // Explicit force: true updates rating
+    const forceRateRes = await fetch(`${baseUrl}/api/v1/agent/assets/${group.id}/rate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 4, scoreReason: '复评4星', ratedBy: 'ant-2', force: true }),
+    });
+    assert.equal(forceRateRes.status, 200);
+    assert.equal((await forceRateRes.json()).rating, 4);
+
+    // 11. Splitting photoA out of group preserves its aiTagged state & per-image tags!
+    const splitRes = await fetch(
+      `${baseUrl}/api/v1/assets/${group.id}/images/${photoA.id}/split`,
+      { method: 'POST' }
+    );
+    const splitJson = await splitRes.json();
+    assert.equal(splitJson.detachedAsset.aiTagged, true);
+    assert.equal(splitJson.detachedAsset.aiTaggedBy, 'ant-3');
+    assert.equal(splitJson.detachedAsset.aiTagVersion, 'v2');
+    assert.equal(splitJson.detachedAsset.taggingStatus, 'tagged');
+    assert.ok(splitJson.detachedAsset.tags.some((t) => t.name === '公园草坪'));
+  } finally {
+    server.close();
+    close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

@@ -858,14 +858,26 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
 
     db.prepare(`
       INSERT INTO assets (
-        id, title, description, is_group, cover_image_id, folder_id,
+        id, title, description, ai_description, ai_metadata, ai_analyzed_at,
+        ai_tagged_at, ai_tagged_by, ai_tag_version,
+        is_group, cover_image_id, folder_id,
         source_url, source_type, author, rating, dominant_colors,
         is_trashed, created_at, updated_at
-      ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
     `).run(
       newAssetId,
       newTitle,
       targetImg.caption || '',
+      targetImg.aiDescription || asset.aiDescription || '',
+      JSON.stringify(
+        targetImg.aiMetadata && Object.keys(targetImg.aiMetadata).length > 0
+          ? targetImg.aiMetadata
+          : asset.aiMetadata || {}
+      ),
+      targetImg.aiAnalyzedAt || asset.aiAnalyzedAt || null,
+      targetImg.aiTaggedAt || null,
+      targetImg.aiTaggedBy || '',
+      targetImg.aiTagVersion || '',
       targetImg.id,
       asset.folderId,
       targetImg.sourceUrl || asset.sourceUrl,
@@ -882,10 +894,12 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
       targetImg.id
     );
 
-    // Copy tags to split image
-    const tagIds = asset.tags.map((t) => t.id);
-    if (tagIds.length > 0) {
-      store.setAssetTags(newAssetId, tagIds, { byId: true });
+    // Promote the image's own tags (or fall back to parent group tags) onto the detached single asset
+    const imgTagIds = (targetImg.tags || []).map((t) => t.id);
+    const fallbackTagIds = asset.tags.map((t) => t.id);
+    const chosenTagIds = imgTagIds.length > 0 ? imgTagIds : fallbackTagIds;
+    if (chosenTagIds.length > 0) {
+      store.setAssetTags(newAssetId, chosenTagIds, { byId: true });
     }
 
     store.refreshAssetMeta(asset.id);
@@ -958,7 +972,17 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
     );
 
     for (const other of others) {
+      const otherTagIds = other.tags.map((t) => t.id);
       for (const img of other.images) {
+        // Preserve single-image asset tags on the member photo when merging into a group
+        if ((!img.tags || img.tags.length === 0) && otherTagIds.length > 0 && other.images.length === 1) {
+          store.setMediaTags(img.id, otherTagIds, { byId: true });
+        }
+        if (!img.aiTaggedAt && other.aiTaggedAt && other.images.length === 1) {
+          db.prepare(
+            'UPDATE media_items SET ai_tagged_at = ?, ai_tagged_by = ?, ai_tag_version = ? WHERE id = ?'
+          ).run(other.aiTaggedAt, other.aiTaggedBy || '', other.aiTagVersion || '', img.id);
+        }
         moveMedia.run(primaryId, nextOrder++, img.id);
       }
       for (const t of other.tags) {
@@ -1010,14 +1034,26 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
         img.originalName?.replace(/\.[^.]+$/, '') || `${asset.title} (${i + 2})`;
       db.prepare(`
         INSERT INTO assets (
-          id, title, description, is_group, cover_image_id, folder_id,
+          id, title, description, ai_description, ai_metadata, ai_analyzed_at,
+          ai_tagged_at, ai_tagged_by, ai_tag_version,
+          is_group, cover_image_id, folder_id,
           source_url, source_type, author, rating, dominant_colors,
           is_trashed, created_at, updated_at
-        ) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
       `).run(
         newId,
         itemTitle,
         img.caption || asset.description,
+        img.aiDescription || asset.aiDescription || '',
+        JSON.stringify(
+          img.aiMetadata && Object.keys(img.aiMetadata).length > 0
+            ? img.aiMetadata
+            : asset.aiMetadata || {}
+        ),
+        img.aiAnalyzedAt || asset.aiAnalyzedAt || null,
+        img.aiTaggedAt || null,
+        img.aiTaggedBy || '',
+        img.aiTagVersion || '',
         img.id,
         asset.folderId,
         img.sourceUrl || asset.sourceUrl,
@@ -1032,12 +1068,22 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
         newId,
         img.id
       );
-      if (tagIds.length > 0) {
-        store.setAssetTags(newId, tagIds, { byId: true });
+      const imgTagIds = (img.tags || []).map((t) => t.id);
+      const chosenTagIds = imgTagIds.length > 0 ? imgTagIds : tagIds;
+      if (chosenTagIds.length > 0) {
+        store.setAssetTags(newId, chosenTagIds, { byId: true });
       }
       createdAssets.push(store.getAssetById(newId));
     }
 
+    if (firstImg.aiTaggedAt) {
+      db.prepare(
+        'UPDATE assets SET ai_tagged_at = ?, ai_tagged_by = ?, ai_tag_version = ? WHERE id = ?'
+      ).run(firstImg.aiTaggedAt, firstImg.aiTaggedBy || '', firstImg.aiTagVersion || '', asset.id);
+    }
+    if (firstImg.tags && firstImg.tags.length > 0) {
+      store.setAssetTags(asset.id, firstImg.tags.map((t) => t.id), { byId: true });
+    }
     db.prepare('UPDATE media_items SET sort_order = 0 WHERE id = ?').run(firstImg.id);
     store.refreshAssetMeta(asset.id);
     const remainingFirst = store.getAssetById(asset.id);

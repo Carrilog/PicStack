@@ -1,35 +1,28 @@
 # PicStack（叠图）
 
 [![CI](https://github.com/Carrilog/PicStack/actions/workflows/ci.yml/badge.svg)](https://github.com/Carrilog/PicStack/actions/workflows/ci.yml)
-[![Release](https://github.com/Carrilog/PicStack/actions/workflows/release.yml/badge.svg)](https://github.com/Carrilog/PicStack/actions/workflows/release.yml)
+[![Release](https://github.com/Carrilog/PicStack/actions/workflows/release.yml/badge.svg)](https://github.com/Carrilog/PicStack/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-专为视觉参考与灵感收集打造的 **macOS 桌面端叠图图片管理工具**（Eagle 极简深色风格），原生支持**多张照片叠加展示为组图**、**无限自由画布原地展开平铺**、**小红书帖子一键采集为组图**，以及 **iPhone 局域网扫码实时同步（PWA 离线缓存）**。
+专为视觉参考、人像摄影策划与灵感收集打造的 **macOS 桌面端叠图图片管理工具**，原生支持**多张照片叠加为组图**、**无限自由画布原地展开平铺**、**小红书 & Instagram 多图一键采集**、**iPhone 局域网同步（PWA + 原生 iOS App）**，以及面向多 AI Agent / 视觉大模型的 **本地标准化打标 & 星级打分接口（Agent API v1.2）**。
 
 ---
 
 ## 核心特性
 
 - **物理叠卡式组图展示**
-  - 组图以多张实体照片微倾斜错位叠加的形式呈现在画布上，角标简洁提示张数。
-  - 鼠标悬浮时背卡自然微扇展开，**左右划过卡片即可原地翻页浏览整组照片**。
-  - 任意两张图片/组图**拖到一起松开即可叠加合并为组图**，多选后 `⌘ + G` 也可一键合并；右侧检查器随时支持组内排序、设为封面、拆出单张为散图或整组解散。
-- **瀑布流 / 网格 / 无限自由画布三视图**
-  - 自由画布支持平滑缩放、拖拽自由排版；**双击叠图可直接在画布上展开为网格或横向胶片拼图**，随时一键「叠起」。
-  - 沉浸式组图灯箱支持键盘翻页、滚轮缩放与「全组拼图」连看。
-- **Eagle 风格标签、色彩与多级文件夹**
-  - 自动提取图片主色板，支持点击色条按相近色调反查素材；支持标签管理、多维筛选（仅组图/仅散图、色彩、评分、标签）、多级文件夹树与拖拽归档。
-- **框选多图、组图制作与多层级标签**
-  - 在中央瀑布流 / 网格 / 自由画布区域**按住左键拖动即可拉出框选矩形**选中多张照片，松手后通过底部浮栏或右键一键「制作组图」或「批量打标签」。
-  - 同时支持**整组共用标签**、**批量给多张照片/全组照片加标签**，以及打开组图灯箱或右侧检查器后**单独为组内每一张照片添加独立标签**。
-- **Chrome / Edge 采集扩展（内置于 Mac App，亦可在 `extension/` 获取）**
-  - **小红书 & Instagram 多图帖子一键收藏**：支持小红书与 Instagram 帖子详情页、弹窗及信息流，被动嗅探轮播高清原图（支持剔除不想保存的照片、自由切换「存为叠图组图 / 批量存为单图」、实时选文件夹或新建文件夹，Instagram 自动走浏览器代理下载防超时）。
-  - **通用网页批量抓图 & 拖拽暂存篮**：按 `Option + Shift + S` 或拖拽图片至底部采集坞，均可实时选择目标文件夹与新建文件夹，自由选择「存为叠图组图」或「批量存为单图」。
-- **内置 AI Agent 标准化接口**
-  - 提供完整的本地 `/api/v1/agent/*` 接口（见 [docs/AGENT_API.md](docs/AGENT_API.md)），方便后续对接视觉 AI Agent 自动看图、写入画面特点描述与智能打标。
-- **macOS 原生桌面体验 + 手机局域网扫码同步**
-  - 原生 macOS 隐藏式标题栏与菜单栏常驻托盘，关闭窗口后后台同步服务（端口 `41600`）持续在线，浏览器插件与手机随时可用。
-  - 点击右上角二维码图标，用 iPhone 相机扫码即可在家庭 Wi-Fi 下打开手机端，在 Safari「添加到主屏幕」即可免续签全屏使用，支持相册多选上传组图与一键离线缓存缩略图。
+  - 组图以多张实体照片微倾斜错位叠加呈现，鼠标悬浮微扇展开，左右划过卡片原地翻页。
+  - 任意两张图片/组图拖到一起松开即可叠加合并（或 `⌘ + G`），支持组内排序、设封面、拆出单张、整组解散（拆图/合并/解散自动保留单图标签与 AI 标注状态）。
+- **瀑布流 / 网格 / 无限自由画布 & 多套主题**
+  - 支持 Liquid Glass（深色/浅色液态玻璃）与 Classic Dark 经典深色三套桌面主题；自由画布支持双击叠图原地网格/胶片展开。
+- **双层标签体系、主色板反查与多级文件夹**
+  - 自动提取图片主色板支持色块反查；同时支持**整组共用标签**与**组内每张照片独立标签**，多标签筛选为 AND 交集且自动穿透组内单图。
+- **Chrome / Edge 采集扩展（`extension/`）**
+  - 支持小红书与 Instagram 多图轮播原图嗅探，采集时支持剔除不要的照片、切换「叠图组图 / 散图」、实时选建文件夹。
+- **桌面托盘常驻 + 手机端同步（PWA & `ios/` 原生 App）**
+  - 关闭窗口后本地同步与 Agent 服务（端口 `41600`）常驻在线，扫码即可在家庭 Wi-Fi 下通过手机 PWA（支持离线缓存）或原生 iOS App 同步查看。
+- **AI Agent 标准化接口 v1.2（打标 + 星级打分 + 防重复覆盖）**
+  - 提供完整 `/api/v1/agent/*` 接口（见 [docs/AGENT_API.md](docs/AGENT_API.md) 与 [AGENTS.md](AGENTS.md)），内置 `aiTagged` 状态追踪、标准词表自发现、待打标/待打分队列，以及默认 `force: false` 的 **HTTP `409` 防重复覆盖守卫**。
 
 ---
 
@@ -38,66 +31,126 @@
 ### 方式一：下载 Release 安装包（推荐）
 
 1. 前往 [GitHub Releases](https://github.com/Carrilog/PicStack/releases) 下载 `PicStack-x.x.x-arm64.dmg`，拖入「应用程序」文件夹。
-2. 由于本软件尚未购买 Apple 公证签名，首次打开若提示「已损坏」或「无法验证开发者」，在终端执行一次：
+2. 首次打开若提示「已损坏」或「无法验证开发者」，执行：
    ```bash
    xattr -cr /Applications/PicStack.app
    ```
-   然后即可正常双击打开。
-3. **安装 Chrome / Edge 插件**：
-   - 打开 PicStack 后，点击顶部菜单栏「文件 → 打开 Chrome 扩展目录」（或在「手机同步」弹窗中点击「打开插件目录」）。
-   - 在浏览器打开 `chrome://extensions` → 开启右上角「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择刚才打开的 `extension` 文件夹即可。
+3. **安装 Chrome / Edge 扩展**：打开 PicStack → 顶部菜单「文件 → 打开 Chrome 扩展目录」→ 在 `chrome://extensions` 开启开发者模式并「加载已解压的扩展程序」。
 
-> **覆盖更新与数据安全**：
-> - 所有原图、缩略图与 SQLite 数据库均独立存储在 `~/Library/Application Support/PicStack/library`（**不在** `PicStack.app` 内部）。
-> - 更新新版本时，直接把新版 `.dmg` 里的 `PicStack.app` 拖入「应用程序」并选择 **「替换」** 即可完成覆盖安装（应用程序中始终只保留一个 `PicStack.app`），所有图片、组图与标签数据完整保留；跨版本数据结构升级前还会自动生成 `.bak` 安全备份。
-
----
+> **数据安全与无损覆盖升级**：所有原图、缩略图与 SQLite 数据库独立存储在 `~/Library/Application Support/PicStack/library`（不在 `.app` 内）。覆盖替换 `PicStack.app` 不会丢失数据，跨 Schema 版本迁移前会自动生成 `.bak` 备份。
 
 ### 方式二：源码开发与本地打包
 
-环境要求：Node.js 22.5+（推荐 Node 24+，使用内置 `node:sqlite`）。
+环境要求：**Node.js 22.5+**（使用内置 `node:sqlite`，推荐 Node 24+）。
 
 ```bash
 git clone https://github.com/Carrilog/PicStack.git
 cd PicStack
 npm run install:all
-```
 
-常用命令：
-
-```bash
-# 运行前端 + 后端热更新开发（浏览器访问 http://localhost:5173）
+# 启动前后端热更新开发（前端 http://localhost:5173，后端 http://127.0.0.1:41600）
 npm run dev
 
-# 启动 macOS Electron 桌面端开发预览
+# 启动 Electron 桌面端开发预览
 npm run desktop:dev
 
-# 本地打包 macOS arm64 .app 与 .dmg 安装包（产物位于 release/）
-npm run dist:mac
-
-# 运行后端全流程自动化测试
+# 运行全套后端自动化测试（覆盖组图生命周期、数据库迁移、Agent 防重复打标与打分）
 npm test
-```
 
-### 发布新版本（GitHub Actions 自动构建 `.dmg`）
+# 仅校验并构建前端产物
+npm run build:web
 
-推送版本标签后，GitHub Actions 会自动在 Apple Silicon 运行器上构建并发布 `.dmg`、`.zip` 与 Chrome 扩展包到 GitHub Releases：
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
+# 本地打包 macOS arm64 .app（输出至 release/mac-arm64/PicStack.app）与 .dmg
+npm run dist:mac:dir   # 仅打 .app 目录（调试/快速覆盖 /Applications 推荐）
+npm run dist:mac       # 打完整 .dmg 与 .zip
 ```
 
 ---
 
-## 目录结构
+## 🤖 给其他 AI Agent / 开发者：继续开发与接口调用指南
+
+> 如果你是接手这个仓库的 AI Agent（Antigravity / Codex / Claude Code / Cursor 等），请优先阅读根目录的 **[AGENTS.md](AGENTS.md)** 以及完整接口规范 **[docs/AGENT_API.md](docs/AGENT_API.md)**。下面是核心速查。
+
+### 1. 代码架构与二次开发须知
 
 ```text
 PicStack/
-├── desktop/          # Electron macOS 主进程、菜单栏托盘与 IPC 桥接
-├── server/           # Express + SQLite + Sharp 缩略图/主色提取 + SSE 实时同步服务
-├── web/              # React 19 + TypeScript + Tailwind v4 桌面端与手机 PWA 界面
-├── extension/        # Chrome / Edge MV3 浏览器扩展（小红书组图 + 网页批量采集）
-├── scripts/          # 开发启动脚本与 macOS .icns 图标构建脚本
-└── .github/workflows # CI 测试与 macOS Release 自动打包工作流
+├── desktop/                # Electron 主进程（托盘、菜单、主题 IPC、内嵌启动 server）
+├── server/
+│   ├── src/
+│   │   ├── db.js           # SQLite Schema（当前 v3）、幂等迁移、双层标签与状态查询
+│   │   ├── app.js          # Express 主路由、媒体入库、叠图合并/拆出/解散、SSE 推送
+│   │   ├── routes/agent.js # Agent API v1.2（状态查询、词表、队列、防覆盖打标与打分）
+│   │   └── utils/          # Sharp 缩略图与主色提取、下载器、局域网 IP
+│   └── test/api.test.js    # Node 内置测试套件（npm test）
+├── web/                    # React 19 + TypeScript + Tailwind v4 + Zustand（桌面 & PWA）
+├── extension/              # Chrome / Edge MV3 采集扩展（小红书 & Instagram）
+├── ios/                    # 原生 SwiftUI 伴侣 App（PicStackMobile.xcodeproj）
+├── scripts/                # 开发启动、图标生成、AI 仿拍策划生成脚本
+├── docs/AGENT_API.md       # Agent HTTP 接口详细文档
+└── AGENTS.md               # 面向 AI Agent 的工程约束与操作 SOP
 ```
+
+**继续开发时的 5 条关键约束**：
+1. **数据库变更必须向前兼容**：新增列统一写在 `server/src/db.js` 的 `ensureColumn(...)` 中并递增 `CURRENT_SCHEMA_VERSION`，升级旧库前会自动生成 `.bak` 备份；切勿破坏旧字段。
+2. **变更数据必须触发 SSE 同步**：任何新增写接口完成后都应调用 `broadcastUpdate(reason, payload)`，保证 Mac 端与手机端实时无感刷新。
+3. **保护单图与整组元信息一致性**：涉及组图拆分（`split`）、合并（`merge`）、解散（`dissolve`）的改动，务必保留 `ai_tagged_at`、`ai_tagged_by`、`ai_tag_version`、`ai_description` 及单图独立标签。
+4. **改完代码后必须跑回归验证**：`npm test`（后端与迁移测试）+ `npm run build:web`（TypeScript 类型与前端打包）。
+5. **让运行中的本地 41600 端口生效**：如果本机正在运行 `/Applications/PicStack.app`，改完 `server/src/` 后需重新打包并覆盖 `/Applications/PicStack.app` 后重启（或退出桌面端后用 `npm run dev:server` 调试）。
+
+---
+
+### 2. 调用本地接口自动「打分」（1～5 星评分）
+
+PicStack 本地服务默认监听 `http://127.0.0.1:41600`（本地环回无需鉴权）。**打分与打标相互独立**，给已打标素材打分不会触发标签覆盖冲突，且同样内置防重复打分守卫（默认 `force: false`）。
+
+#### 第一步：拉取「尚未打分」的素材队列
+```bash
+# 查看全库打标与打分总进度（含 ratedAssets / unratedAssets）
+curl -s "http://127.0.0.1:41600/api/v1/agent/tagging-status"
+
+# 只拉取尚未打分（rating = 0）的素材列表
+curl -s "http://127.0.0.1:41600/api/v1/agent/queue?scope=assets&filter=unrated&limit=20"
+```
+返回结果中每张图片都包含本地绝对路径 `originalPath` / `thumbPath` 以及 HTTP 二进制接口 `/api/v1/agent/images/:imageId/file`（或加 `?includeBase64=1` 获取 Base64），视觉大模型可直接读图评估光影、构图、美姿与参考价值。
+
+#### 第二步：调用打分接口写入星级（1～5 星）与评分依据
+```bash
+curl -X POST "http://127.0.0.1:41600/api/v1/agent/assets/ast_xxx/rate" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rating": 5,
+    "scoreReason": "逆光树影层次通透、人物神态松弛自然，多机位分镜可直接用于外拍复刻。",
+    "scoreDimensions": {
+      "lighting": 5,
+      "composition": 5,
+      "pose": 4.5,
+      "color": 5,
+      "referenceValue": 5
+    },
+    "ratedBy": "your-agent-name"
+  }'
+```
+- **防重复覆盖保护**：如果该素材此前已经打过分（`rating > 0`），不传 `force: true` 时服务端会直接返回 **`HTTP 409 Conflict`**（`reason: "already_rated"`）并附带已有分数与评分理由，避免多个 Agent 互相覆盖。
+- **用户明确要求重新打分时**：在请求体里加上 `"force": true` 即可覆盖更新（传 `"rating": 0, "force": true` 可清空评分）。
+- 也可以直接通过通用更新接口 `PATCH /api/v1/assets/:assetId` 传入 `{"rating": 4}` 修改星级，或在新图首次打标时于 `POST /api/v1/agent/assets/:assetId/annotate` 中一并写入 `rating`。
+
+---
+
+### 3. 调用本地接口自动「打标」（防重复 + 组图逐张分析）
+
+1. **先查入口协议与待打标队列**（千万不要靠 `tags.length === 0` 判断，因为小红书抓图会自带垃圾话题标签）：
+   ```bash
+   curl -s "http://127.0.0.1:41600/api/v1/agent/schema"
+   curl -s "http://127.0.0.1:41600/api/v1/agent/queue?scope=images&filter=needs_tagging&limit=50"
+   ```
+2. **先读现有标准词表**（复用已有分组维度与规范词，重点包含 `桌面`、`窗户`、`墙`、`吧台/柜台`、`树/树荫` 等环境支点标签）：
+   ```bash
+   curl -s "http://127.0.0.1:41600/api/v1/agent/taxonomy"
+   ```
+3. **写入标签与画面描述**：
+   - 单图：`POST /api/v1/agent/images/:imageId/annotate`
+   - 整组及组内逐张：`POST /api/v1/agent/assets/:assetId/annotate`（在 `imageAnnotations` 里为组内**每一张照片**单独传入 `imageId`、`aiDescription`、`replaceTags`）
+   - **默认 `force: false`**：对已打标照片重复调用会返回 **`HTTP 409 already_tagged`**；除非用户明确要求重打/补充，否则不要传 `force: true`。
+
+详细字段说明与返回结构见 **[docs/AGENT_API.md](docs/AGENT_API.md)** 与 **[AGENTS.md](AGENTS.md)**。

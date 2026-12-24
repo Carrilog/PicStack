@@ -19,6 +19,7 @@ const COLOR_SWATCHES = [
 
 export const FilterBar: React.FC = () => {
   const {
+    uiTheme,
     tags,
     filterTagIds,
     toggleFilterTag,
@@ -34,6 +35,8 @@ export const FilterBar: React.FC = () => {
     clearFilters,
   } = useLibraryStore();
 
+  const isGlass = uiTheme !== 'classic-dark';
+
   const sortOptions: { id: SortBy; label: string }[] = [
     { id: 'created_at', label: '添加时间' },
     { id: 'updated_at', label: '更新时间' },
@@ -42,10 +45,14 @@ export const FilterBar: React.FC = () => {
     { id: 'title', label: '名称' },
   ];
 
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-white/[0.06] bg-[#1A1B1F] px-4 py-2 text-[11.5px] select-none">
+  const innerContent = (
+    <>
       {/* Type filter */}
-      <div className="flex items-center gap-0.5 rounded-[6px] bg-[#131417] p-0.5 border border-white/[0.06]">
+      <div
+        className={`lg-well flex items-center gap-0.5 p-0.5 ${
+          isGlass ? 'rounded-full' : 'rounded-[6px]'
+        }`}
+      >
         {(
           [
             ['all', '全部'],
@@ -57,10 +64,12 @@ export const FilterBar: React.FC = () => {
             key={val}
             type="button"
             onClick={() => setFilterType(val)}
-            className={`rounded-[4px] px-2 py-0.5 text-[11px] transition-colors ${
+            className={`px-2.5 py-0.5 text-[11px] transition-all ${
+              isGlass ? 'rounded-full' : 'rounded-[4px]'
+            } ${
               filterType === val
-                ? 'bg-white/[0.12] text-white font-medium'
-                : 'text-[#848995] hover:text-[#E5E7EB]'
+                ? 'lg-active-item font-medium'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
             {label}
@@ -70,8 +79,8 @@ export const FilterBar: React.FC = () => {
 
       {/* Color Swatch Filter */}
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] text-[#686D78]">色彩</span>
-        <div className="flex items-center gap-1">
+        <span className="text-[11px] text-[var(--text-muted)]">色彩</span>
+        <div className="flex items-center gap-1.5">
           {COLOR_SWATCHES.map((hex) => (
             <button
               key={hex}
@@ -80,8 +89,8 @@ export const FilterBar: React.FC = () => {
               title={`按颜色 ${hex} 筛选`}
               className={`h-3 w-3 rounded-full transition-transform ${
                 filterColor === hex
-                  ? 'scale-125 ring-2 ring-white ring-offset-1 ring-offset-[#1A1B1F]'
-                  : 'ring-1 ring-white/15 hover:scale-110'
+                  ? 'scale-125 ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent'
+                  : 'ring-1 ring-black/20 hover:scale-115 dark:ring-white/20'
               }`}
               style={{ backgroundColor: hex }}
             />
@@ -91,7 +100,7 @@ export const FilterBar: React.FC = () => {
 
       {/* Min Rating Filter */}
       <div className="flex items-center gap-0.5">
-        <span className="mr-1 text-[11px] text-[#686D78]">评分</span>
+        <span className="mr-1 text-[11px] text-[var(--text-muted)]">评分</span>
         {[1, 2, 3, 4, 5].map((star) => (
           <button
             key={star}
@@ -103,7 +112,7 @@ export const FilterBar: React.FC = () => {
               className={`h-3 w-3 transition-colors ${
                 star <= filterMinRating
                   ? 'fill-amber-400 text-amber-400'
-                  : 'text-[#484D57] hover:text-amber-300'
+                  : 'text-[var(--text-faint)] hover:text-amber-400'
               }`}
             />
           </button>
@@ -112,11 +121,13 @@ export const FilterBar: React.FC = () => {
 
       {/* Sort Selector */}
       <div className="flex items-center gap-1.5">
-        <ArrowUpDown className="h-3 w-3 text-[#686D78]" />
+        <ArrowUpDown className="h-3 w-3 text-[var(--text-muted)]" />
         <select
           value={sortBy}
           onChange={(e) => setSort(e.target.value as SortBy, sortDir)}
-          className="rounded-[5px] border border-white/[0.07] bg-[#141517] px-2 py-0.5 text-[11px] text-[#D4D7DF] outline-none"
+          className={`lg-well px-2.5 py-0.5 text-[11px] text-[var(--text-primary)] outline-none ${
+            isGlass ? 'rounded-full' : 'rounded-[5px]'
+          }`}
         >
           {sortOptions.map((o) => (
             <option key={o.id} value={o.id}>
@@ -127,7 +138,9 @@ export const FilterBar: React.FC = () => {
         <button
           type="button"
           onClick={() => setSort(sortBy, sortDir === 'desc' ? 'asc' : 'desc')}
-          className="rounded-[5px] border border-white/[0.07] bg-[#141517] px-1.5 py-0.5 text-[11px] text-[#8E939F] hover:text-white"
+          className={`lg-btn-subtle px-2 py-0.5 text-[11px] ${
+            isGlass ? 'rounded-full' : 'rounded-[5px]'
+          }`}
         >
           {sortDir === 'desc' ? '降序' : '升序'}
         </button>
@@ -136,7 +149,7 @@ export const FilterBar: React.FC = () => {
       {/* Subtle Tag Chips */}
       {tags.length > 0 && (
         <div className="flex flex-wrap items-center gap-1">
-          <Tag className="h-3 w-3 text-[#686D78]" />
+          <Tag className="h-3 w-3 text-[var(--text-muted)]" />
           {tags.slice(0, 14).map((tag) => {
             const active = filterTagIds.includes(tag.id);
             return (
@@ -144,10 +157,12 @@ export const FilterBar: React.FC = () => {
                 key={tag.id}
                 type="button"
                 onClick={() => toggleFilterTag(tag.id)}
-                className={`flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-[11px] transition-colors ${
+                className={`flex items-center gap-1 px-2.5 py-0.5 text-[11px] transition-all ${
+                  isGlass ? 'rounded-full' : 'rounded-[5px]'
+                } ${
                   active
-                    ? 'bg-[#0A84FF]/25 text-white ring-1 ring-[#0A84FF]/60'
-                    : 'bg-white/[0.05] text-[#A9AEB9] hover:bg-white/[0.09] hover:text-white'
+                    ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-text)] ring-1 ring-[var(--accent-ring)]'
+                    : 'bg-[var(--chip-bg)] text-[var(--text-secondary)] hover:bg-[var(--chip-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <span
@@ -164,11 +179,29 @@ export const FilterBar: React.FC = () => {
       <button
         type="button"
         onClick={clearFilters}
-        className="ml-auto flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-[11px] text-[#7D828D] hover:bg-white/[0.06] hover:text-white"
+        className={`ml-auto flex items-center gap-1 px-2.5 py-0.5 text-[11px] text-[var(--text-muted)] transition-colors hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)] ${
+          isGlass ? 'rounded-full' : 'rounded-[5px]'
+        }`}
       >
         <RotateCcw className="h-3 w-3" />
         重置
       </button>
+    </>
+  );
+
+  if (isGlass) {
+    return (
+      <div className="pointer-events-auto relative z-10 px-3 pt-1 pb-1">
+        <div className="lg-pill lg-float-in relative flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl px-3.5 py-2 text-[11.5px] select-none">
+          {innerContent}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--border-hairline)] bg-[#1A1B1F] px-4 py-2 text-[11.5px] select-none">
+      {innerContent}
     </div>
   );
 };

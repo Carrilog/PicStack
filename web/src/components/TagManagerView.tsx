@@ -16,7 +16,9 @@ const COLORS = [
 ];
 
 export const TagManagerView: React.FC = () => {
-  const { tags, toggleFilterTag, navigate, refreshAll, notify } = useLibraryStore();
+  const { uiTheme, tags, toggleFilterTag, navigate, refreshAll, notify } = useLibraryStore();
+  const isGlass = uiTheme !== 'classic-dark';
+
   const [search, setSearch] = useState('');
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLORS[0]);
@@ -55,37 +57,49 @@ export const TagManagerView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#141517] p-6">
+    <div
+      className={`flex-1 overflow-y-auto bg-[var(--bg-canvas)] px-6 ${
+        isGlass ? 'pt-[72px] pb-24 md:pb-12' : 'py-6'
+      }`}
+    >
       <div className="mx-auto max-w-4xl">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-[15px] font-medium text-[#ECEEF2]">标签管理</h2>
-            <p className="mt-0.5 text-[12px] text-[#6E737F]">
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">标签管理</h2>
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
               点击任意标签即可筛选对应的图片与叠图组图，共 {tags.length} 个标签。
             </p>
           </div>
 
-          <div className="flex h-[28px] items-center gap-1.5 rounded-[6px] border border-white/[0.07] bg-[#1C1D20] px-2.5">
-            <Search className="h-3.5 w-3.5 text-[#666B75]" />
+          <div
+            className={`lg-well flex h-[32px] items-center gap-1.5 px-3 ${
+              isGlass ? 'rounded-full' : 'rounded-[6px]'
+            }`}
+          >
+            <Search className="h-3.5 w-3.5 text-[var(--text-faint)]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="搜索标签"
-              className="w-40 bg-transparent text-[12px] text-white outline-none"
+              className="w-40 bg-transparent text-[12px] text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none"
             />
           </div>
         </div>
 
         <form
           onSubmit={handleCreate}
-          className="mb-5 flex flex-wrap items-center gap-3 rounded-lg border border-white/[0.07] bg-[#1C1D20] p-3"
+          className={`lg-panel relative mb-5 flex flex-wrap items-center gap-3 p-3.5 ${
+            isGlass ? 'rounded-2xl' : 'rounded-lg'
+          }`}
         >
-          <Tag className="h-4 w-4 text-[#7E8490]" strokeWidth={1.7} />
+          <Tag className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
           <input
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="新建标签名称..."
-            className="h-[28px] min-w-[200px] flex-1 rounded-[5px] border border-white/[0.07] bg-[#141518] px-2.5 text-[12px] text-white outline-none focus:border-white/[0.2]"
+            className={`lg-well h-[32px] min-w-[200px] flex-1 px-3 text-[12px] text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none ${
+              isGlass ? 'rounded-full' : 'rounded-[5px]'
+            }`}
           />
           <div className="flex items-center gap-1.5">
             {COLORS.map((c) => (
@@ -94,7 +108,9 @@ export const TagManagerView: React.FC = () => {
                 type="button"
                 onClick={() => setNewColor(c)}
                 className={`h-3.5 w-3.5 rounded-full transition-transform ${
-                  newColor === c ? 'scale-125 ring-2 ring-white' : ''
+                  newColor === c
+                    ? 'scale-125 ring-2 ring-[var(--text-primary)]'
+                    : 'hover:scale-110'
                 }`}
                 style={{ backgroundColor: c }}
               />
@@ -102,7 +118,9 @@ export const TagManagerView: React.FC = () => {
           </div>
           <button
             type="submit"
-            className="flex h-[28px] items-center gap-1 rounded-[5px] bg-[#0A84FF] px-3 text-[12px] font-medium text-white hover:bg-[#0071E3]"
+            className={`lg-btn-accent flex h-[32px] items-center gap-1 px-4 text-[12px] font-medium ${
+              isGlass ? 'rounded-full' : 'rounded-[5px]'
+            }`}
           >
             <Plus className="h-3.5 w-3.5" />
             <span>添加</span>
@@ -110,19 +128,21 @@ export const TagManagerView: React.FC = () => {
         </form>
 
         {filtered.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-white/[0.08] py-16 text-center text-[12px] text-[#666B75]">
+          <div className="lg-well rounded-2xl border-dashed py-16 text-center text-[12px] text-[var(--text-muted)]">
             暂无匹配的标签
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((tag) => (
               <div
                 key={tag.id}
-                className="group flex items-center justify-between gap-2 rounded-lg border border-white/[0.065] bg-[#1C1D20] px-3 py-2 transition-colors hover:border-white/[0.15]"
+                className={`lg-panel group relative flex items-center justify-between gap-2 px-3.5 py-2.5 transition-transform duration-150 hover:-translate-y-[1px] ${
+                  isGlass ? 'rounded-2xl' : 'rounded-lg'
+                }`}
               >
-                <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full shadow-sm"
                     style={{ backgroundColor: tag.color || '#8B909B' }}
                   />
                   {editingId === tag.id ? (
@@ -134,7 +154,7 @@ export const TagManagerView: React.FC = () => {
                         if (e.key === 'Enter') void handleSaveEdit(tag.id);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="flex-1 rounded bg-[#141518] px-2 py-0.5 text-[12px] text-white outline-none ring-1 ring-[#0A84FF]"
+                      className="lg-well flex-1 rounded-lg px-2 py-0.5 text-[12px] text-[var(--text-primary)] outline-none"
                     />
                   ) : (
                     <button
@@ -143,7 +163,7 @@ export const TagManagerView: React.FC = () => {
                         toggleFilterTag(tag.id);
                         navigate('all', null);
                       }}
-                      className="truncate text-left text-[12.5px] text-[#E5E7EB] hover:text-white"
+                      className="truncate text-left text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--accent-text)]"
                     >
                       {tag.name}
                     </button>
@@ -151,14 +171,14 @@ export const TagManagerView: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1">
-                  <span className="mr-1 text-[11px] text-[#686D78] tabular-nums">
+                  <span className="mr-1 text-[11px] text-[var(--text-muted)] tabular-nums">
                     {tag.count || 0}
                   </span>
                   {editingId === tag.id ? (
                     <button
                       type="button"
                       onClick={() => void handleSaveEdit(tag.id)}
-                      className="rounded p-1 text-emerald-400 hover:bg-white/10"
+                      className="rounded-full p-1 text-emerald-500 hover:bg-[var(--hover-surface)]"
                     >
                       <Check className="h-3.5 w-3.5" />
                     </button>
@@ -169,7 +189,7 @@ export const TagManagerView: React.FC = () => {
                         setEditingId(tag.id);
                         setEditDraft(tag.name);
                       }}
-                      className="rounded p-1 text-[#686D78] opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover:opacity-100"
+                      className="rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)] group-hover:opacity-100"
                     >
                       <Edit3 className="h-3 w-3" />
                     </button>
@@ -181,7 +201,7 @@ export const TagManagerView: React.FC = () => {
                       await api.deleteTag(tag.id);
                       await refreshAll();
                     }}
-                    className="rounded p-1 text-[#686D78] opacity-0 transition-opacity hover:bg-rose-500/20 hover:text-rose-400 group-hover:opacity-100"
+                    className="rounded-full p-1 text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-rose-500/20 hover:text-rose-500 group-hover:opacity-100"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
