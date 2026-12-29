@@ -483,7 +483,7 @@ struct MainWorkspaceView: View {
     @ViewBuilder
     private func galleryGrid(items: [PicStackAsset], columnCount: Int) -> some View {
         if sync.layoutMode == .grid {
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: columnCount)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columnCount)
             LazyVGrid(columns: columns, spacing: 18) {
                 ForEach(items) { asset in
                     StackCardView(

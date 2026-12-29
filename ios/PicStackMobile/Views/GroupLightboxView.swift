@@ -157,6 +157,7 @@ struct GroupLightboxView: View {
                                             .frame(maxWidth: .infinity)
                                             .aspectRatio(0.76, contentMode: .fit)
                                             .clipped()
+                                            .contentShape(Rectangle())
 
                                         HStack {
                                             Text("第 \(idx + 1) 张")
