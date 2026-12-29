@@ -248,6 +248,9 @@ export function createApp({ dataDir, webDistDir = null, port = 41600 } = {}) {
       folderId: req.query.folderId ? String(req.query.folderId) : null,
       tagIds,
       search: req.query.search ? String(req.query.search) : '',
+      searchScope: req.query.searchScope ? String(req.query.searchScope) : 'all',
+      searchByColor:
+        req.query.searchByColor === '1' || req.query.searchByColor === 'true',
       type: req.query.type ? String(req.query.type) : 'all',
       minRating: req.query.minRating ? Number(req.query.minRating) : 0,
       color: req.query.color ? String(req.query.color) : '',

@@ -132,6 +132,8 @@ export type UiTheme = 'glass-dark' | 'glass-light' | 'classic-dark';
 
 export type SortBy = 'created_at' | 'updated_at' | 'title' | 'rating' | 'image_count' | 'random';
 
+export type SearchScope = 'title' | 'tags' | 'title_tags' | 'all';
+
 export interface PicStackDesktopBridge {
   isElectron: boolean;
   platform: string;

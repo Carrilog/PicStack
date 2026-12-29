@@ -12,6 +12,7 @@ import type {
   DisplayMode,
   FolderItem,
   LibraryStats,
+  SearchScope,
   SmartView,
   SortBy,
   TagItem,
@@ -35,6 +36,68 @@ function colorDistance(hexA: string, hexB: string): number {
   const dg = a[1] - b[1];
   const db = a[2] - b[2];
   return Math.sqrt(dr * dr + dg * dg + db * db);
+}
+
+function hexToHsl(hex: string): [number, number, number] | null {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return null;
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  return [h, s * 100, l * 100];
+}
+
+interface ColorPaletteRule {
+  keywords: string[];
+  topN: number;
+  matchHsl: (hsl: [number, number, number]) => boolean;
+}
+
+const COLOR_KEYWORD_PALETTES: ColorPaletteRule[] = [
+  { keywords: ['咖啡色', '咖啡', '咖色', '棕色', '棕', '褐色', '褐', '焦糖', '木质', 'brown', 'coffee'], topN: 2, matchHsl: ([h, s, l]) => h >= 15 && h <= 38 && s >= 24 && l >= 16 && l <= 50 },
+  { keywords: ['红色', '红', '正红', '暗红', '酒红', 'red', 'crimson'], topN: 3, matchHsl: ([h, s, l]) => (h >= 345 || h <= 14) && s >= 26 && l >= 14 && l <= 62 },
+  { keywords: ['橙色', '橙', '橘色', '橘', '橘红', 'orange'], topN: 2, matchHsl: ([h, s, l]) => h > 14 && h <= 40 && s >= 45 && l > 42 && l <= 70 },
+  { keywords: ['黄色', '黄', '金黄', '鹅黄', '金色', '金', 'yellow', 'gold'], topN: 3, matchHsl: ([h, s, l]) => h > 40 && h <= 65 && s >= 26 && l >= 30 && l <= 82 },
+  { keywords: ['绿色', '绿', '翠绿', '墨绿', '绿意', 'green'], topN: 2, matchHsl: ([h, s, l]) => h > 65 && h <= 160 && s >= 20 && l >= 15 && l <= 75 },
+  { keywords: ['青色', '青', '青蓝', '青绿', 'cyan', 'teal'], topN: 2, matchHsl: ([h, s, l]) => h > 160 && h <= 198 && s >= 22 && l >= 18 && l <= 75 },
+  { keywords: ['蓝色', '蓝', '深蓝', '天蓝', '藏蓝', 'blue'], topN: 2, matchHsl: ([h, s, l]) => h > 198 && h <= 255 && s >= 22 && l >= 15 && l <= 75 },
+  { keywords: ['紫色', '紫', '紫红', 'purple', 'violet'], topN: 3, matchHsl: ([h, s, l]) => h > 255 && h <= 310 && s >= 22 && l >= 18 && l <= 75 },
+  { keywords: ['粉色', '粉', '粉红', '浅粉', 'pink'], topN: 3, matchHsl: ([h, s, l]) => h > 310 && h < 352 && s >= 20 && l >= 45 && l <= 88 },
+  { keywords: ['白色', '白', '米白', '奶油白', 'white', 'cream'], topN: 2, matchHsl: ([, s, l]) => l >= 82 && s <= 25 },
+  { keywords: ['灰色', '灰', '冷灰', 'gray', 'grey'], topN: 2, matchHsl: ([, s, l]) => s <= 12 && l >= 28 && l <= 76 },
+  { keywords: ['黑色', '黑', '暗调', 'black', 'dark'], topN: 2, matchHsl: ([, , l]) => l <= 16 },
+];
+
+function resolveColorKeywordPalette(query: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  for (const entry of COLOR_KEYWORD_PALETTES) {
+    if (entry.keywords.some((kw) => kw === q || (q.length >= 2 && kw.includes(q)))) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function matchesNonColorText(text: string | undefined, qLower: string): boolean {
+  if (!text || !qLower) return false;
+  let normalized = text.toLowerCase();
+  if (!qLower.endsWith('色')) {
+    normalized = normalized.replaceAll(`${qLower}色`, '');
+  }
+  return normalized.includes(qLower);
 }
 
 function getSubtreeFolderIds(folders: FolderItem[], rootId: string): Set<string> {
@@ -97,19 +160,58 @@ function filterAssetsOffline(snap: OfflineSnapshot, s: LibraryState): AssetItem[
 
   if (s.searchQuery.trim()) {
     const q = s.searchQuery.trim().toLowerCase();
-    list = list.filter(
-      (a) =>
-        (a.title || '').toLowerCase().includes(q) ||
-        (a.description || '').toLowerCase().includes(q) ||
-        (a.author || '').toLowerCase().includes(q) ||
-        (a.aiDescription || '').toLowerCase().includes(q) ||
-        a.tags.some((t) => t.name.toLowerCase().includes(q)) ||
-        a.images.some(
-          (img) =>
-            (img.caption || '').toLowerCase().includes(q) ||
-            (img.tags || []).some((t) => t.name.toLowerCase().includes(q))
-        )
-    );
+    const allowColor = s.searchByColor;
+    const palette = allowColor ? resolveColorKeywordPalette(q) : null;
+    list = list.filter((a) => {
+      const matchTag = (t: TagItem) => {
+        if (!allowColor && t.groupName === '光影色调') return false;
+        return allowColor
+          ? t.name.toLowerCase().includes(q)
+          : matchesNonColorText(t.name, q);
+      };
+      const matchText = (val?: string) =>
+        allowColor
+          ? (val || '').toLowerCase().includes(q)
+          : matchesNonColorText(val, q);
+
+      const titleHit = matchText(a.title);
+      const tagsHit =
+        a.tags.some(matchTag) ||
+        a.images.some((img) => (img.tags || []).some(matchTag));
+
+      let textHit = false;
+      if (s.searchScope === 'title') {
+        textHit = titleHit;
+      } else if (s.searchScope === 'tags') {
+        textHit = tagsHit;
+      } else if (s.searchScope === 'title_tags') {
+        textHit = titleHit || tagsHit;
+      } else {
+        textHit =
+          titleHit ||
+          tagsHit ||
+          matchText(a.description) ||
+          matchText(a.author) ||
+          matchText(a.aiDescription) ||
+          a.images.some(
+            (img) =>
+              matchText(img.originalName) ||
+              matchText(img.caption) ||
+              matchText(img.aiDescription)
+          );
+      }
+
+      if (textHit) return true;
+      if (!palette) return false;
+      const primaryPool =
+        a.dominantColors && a.dominantColors.length > 0
+          ? a.dominantColors
+          : a.images[0]?.colors || [];
+      return primaryPool.slice(0, palette.topN).some((c) => {
+        const hsl = hexToHsl(c);
+        return hsl ? palette.matchHsl(hsl) : false;
+      });
+    });
   }
 
   if (s.filterTagIds.length > 0) {
@@ -122,7 +224,7 @@ function filterAssetsOffline(snap: OfflineSnapshot, s: LibraryState): AssetItem[
     });
   }
 
-  if (s.filterColor.trim()) {
+  if (s.searchByColor && s.filterColor.trim()) {
     const target = s.filterColor.trim();
     return list
       .map((asset) => {
@@ -179,6 +281,30 @@ function filterAssetsOffline(snap: OfflineSnapshot, s: LibraryState): AssetItem[
 }
 
 const UI_THEME_STORAGE_KEY = 'picstack:ui-theme';
+const SEARCH_SCOPE_STORAGE_KEY = 'picstack:search-scope';
+const SEARCH_BY_COLOR_STORAGE_KEY = 'picstack:search-by-color';
+
+function loadInitialSearchScope(): SearchScope {
+  if (typeof window === 'undefined') return 'title';
+  try {
+    const saved = window.localStorage.getItem(SEARCH_SCOPE_STORAGE_KEY);
+    if (saved === 'title' || saved === 'tags' || saved === 'title_tags' || saved === 'all') {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  return 'title';
+}
+
+function loadInitialSearchByColor(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SEARCH_BY_COLOR_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadInitialUiTheme(): UiTheme {
   if (typeof window === 'undefined') return 'glass-dark';
@@ -245,6 +371,8 @@ interface LibraryState {
   showSidebar: boolean;
   showInspector: boolean;
   searchQuery: string;
+  searchScope: SearchScope;
+  searchByColor: boolean;
   filterTagIds: string[];
   filterType: 'all' | 'group' | 'single';
   filterMinRating: number;
@@ -286,6 +414,8 @@ interface LibraryState {
   toggleSidebar: () => void;
   toggleInspector: () => void;
   setSearchQuery: (q: string) => void;
+  setSearchScope: (scope: SearchScope) => void;
+  setSearchByColor: (enabled: boolean) => void;
   toggleFilterTag: (tagId: string) => void;
   clearFilters: () => void;
   setFilterType: (t: 'all' | 'group' | 'single') => void;
@@ -353,6 +483,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   showInspector:
     typeof window !== 'undefined' ? window.innerWidth >= 1180 : true,
   searchQuery: '',
+  searchScope: loadInitialSearchScope(),
+  searchByColor: loadInitialSearchByColor(),
   filterTagIds: [],
   filterType: 'all',
   filterMinRating: 0,
@@ -477,9 +609,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         folderId: s.activeFolderId,
         tagIds: s.filterTagIds.join(','),
         search: s.searchQuery,
+        searchScope: s.searchScope,
+        searchByColor: s.searchByColor ? '1' : '0',
         type: s.filterType,
         minRating: s.filterMinRating || undefined,
-        color: s.filterColor || undefined,
+        color: s.searchByColor ? s.filterColor || undefined : undefined,
         ext: s.filterExt || undefined,
         sortBy: s.sortBy,
         sortDir: s.sortDir,
@@ -583,6 +717,31 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     void get().refreshAssets();
   },
 
+  setSearchScope: (scope) => {
+    try {
+      window.localStorage.setItem(SEARCH_SCOPE_STORAGE_KEY, scope);
+    } catch {
+      // ignore
+    }
+    set({ searchScope: scope });
+    if (get().searchQuery.trim()) {
+      void get().refreshAssets();
+    }
+  },
+
+  setSearchByColor: (enabled) => {
+    try {
+      window.localStorage.setItem(SEARCH_BY_COLOR_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    set((s) => ({
+      searchByColor: enabled,
+      filterColor: enabled ? s.filterColor : '',
+    }));
+    void get().refreshAssets();
+  },
+
   toggleFilterTag: (tagId) => {
     set((s) => {
       const exists = s.filterTagIds.includes(tagId);
@@ -617,7 +776,17 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     void get().refreshAssets();
   },
   setFilterColor: (c) => {
-    set({ filterColor: c });
+    const clean = c.trim();
+    if (clean) {
+      try {
+        window.localStorage.setItem(SEARCH_BY_COLOR_STORAGE_KEY, '1');
+      } catch {
+        // ignore
+      }
+      set({ filterColor: clean, searchByColor: true });
+    } else {
+      set({ filterColor: '' });
+    }
     void get().refreshAssets();
   },
   setFilterExt: (ext) => {

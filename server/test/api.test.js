@@ -545,3 +545,77 @@ test('Agent API v1.2: tagging status tracking, overwrite guard (409 unless force
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test('Search filters: searchScope (title/tags/all) and searchByColor prevent false color matches like 咖啡 vs 咖啡色', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'picstack-search-filter-'));
+  const { app, close } = createApp({ dataDir: tempDir, port: 0 });
+  const server = await new Promise((resolve) => {
+    const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    // Asset 1: Blue-toned photo titled "午后咖啡馆" (no brown pixels, title literally has 咖啡)
+    const blueImg = await makeTestPng(40, 110, 220, 160, 200);
+    const cafeRes = await fetch(`${baseUrl}/api/v1/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'single',
+        title: '午后咖啡馆',
+        tags: ['咖啡馆', '室内'],
+        images: [{ dataUrl: `data:image/png;base64,${blueImg.toString('base64')}`, originalName: 'cafe.png' }],
+      }),
+    });
+    assert.equal(cafeRes.status, 201);
+    const cafeAsset = (await cafeRes.json()).assets[0];
+
+    // Asset 2: Coffee-brown photo titled "公园街拍", description mentions "咖啡色大衣" (NOT a cafe!)
+    const brownImg = await makeTestPng(111, 78, 55, 160, 200); // #6F4E37 coffee brown!
+    const brownRes = await fetch(`${baseUrl}/api/v1/ingest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'single',
+        title: '公园街拍',
+        description: '穿着咖啡色毛呢大衣在公园散步',
+        tags: ['公园草坪', '室外'],
+        images: [{ dataUrl: `data:image/png;base64,${brownImg.toString('base64')}`, originalName: 'park.png' }],
+      }),
+    });
+    assert.equal(brownRes.status, 201);
+    const brownAsset = (await brownRes.json()).assets[0];
+
+    // 1. Title-only search for "咖啡" with searchByColor=0 -> ONLY "午后咖啡馆"!
+    const titleOnly = await (
+      await fetch(`${baseUrl}/api/v1/assets?search=${encodeURIComponent('咖啡')}&searchScope=title&searchByColor=0`)
+    ).json();
+    assert.equal(titleOnly.assets.length, 1);
+    assert.equal(titleOnly.assets[0].id, cafeAsset.id);
+
+    // 2. Full search ("all") for "咖啡" with searchByColor=0 -> STILL excludes "咖啡色毛呢大衣" false color hit!
+    const allNoColor = await (
+      await fetch(`${baseUrl}/api/v1/assets?search=${encodeURIComponent('咖啡')}&searchScope=all&searchByColor=0`)
+    ).json();
+    assert.equal(allNoColor.assets.length, 1);
+    assert.equal(allNoColor.assets[0].id, cafeAsset.id);
+
+    // 3. Search for "咖啡" with searchByColor=1 -> includes BOTH cafe title AND coffee-brown pixel photo!
+    const withColor = await (
+      await fetch(`${baseUrl}/api/v1/assets?search=${encodeURIComponent('咖啡')}&searchScope=title&searchByColor=1`)
+    ).json();
+    assert.equal(withColor.assets.length, 2);
+    assert.ok(withColor.assets.some((a) => a.id === brownAsset.id));
+
+    // 4. Tag-only search for "公园" -> matches ONLY brownAsset tagged "公园草坪"
+    const tagOnly = await (
+      await fetch(`${baseUrl}/api/v1/assets?search=${encodeURIComponent('公园')}&searchScope=tags&searchByColor=0`)
+    ).json();
+    assert.equal(tagOnly.assets.length, 1);
+    assert.equal(tagOnly.assets[0].id, brownAsset.id);
+  } finally {
+    server.close();
+    close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

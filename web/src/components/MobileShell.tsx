@@ -113,6 +113,10 @@ export const MobileShell: React.FC = () => {
     activeFolderId,
     searchQuery,
     setSearchQuery,
+    searchScope,
+    setSearchScope,
+    searchByColor,
+    setSearchByColor,
     navigate,
     openLightbox,
     lightboxAssetId,
@@ -603,7 +607,15 @@ export const MobileShell: React.FC = () => {
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索标题、注释、标签、作者..."
+                placeholder={
+                  searchScope === 'title'
+                    ? '仅搜索标题...'
+                    : searchScope === 'tags'
+                      ? '仅搜索标签...'
+                      : searchScope === 'title_tags'
+                        ? '搜索标题与标签...'
+                        : '搜索标题、标签、描述、作者...'
+                }
                 className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none"
               />
               {searchQuery && (
@@ -611,6 +623,42 @@ export const MobileShell: React.FC = () => {
                   <X className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                 </button>
               )}
+            </div>
+
+            {/* Compact Search Scope & Color-Search Filter Row */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  ['title', '仅标题'],
+                  ['tags', '仅标签'],
+                  ['title_tags', '标题+标签'],
+                  ['all', '全部'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setSearchScope(val)}
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] transition-all ${
+                    searchScope === val
+                      ? 'lg-active-item font-medium text-[var(--text-primary)]'
+                      : 'bg-[var(--chip-bg)] text-[var(--text-muted)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSearchByColor(!searchByColor)}
+                className={`ml-auto shrink-0 rounded-full px-2.5 py-0.5 text-[10.5px] transition-all ${
+                  searchByColor
+                    ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-text)] ring-1 ring-[var(--accent-ring)]'
+                    : 'bg-[var(--chip-bg)] text-[var(--text-muted)]'
+                }`}
+              >
+                按颜色{searchByColor ? ' · 开' : ' · 关'}
+              </button>
             </div>
 
             {/* Active Filter Summary Pills (when any folder/tag/color/rating/type is active) */}

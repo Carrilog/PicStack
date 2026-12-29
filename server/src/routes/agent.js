@@ -191,6 +191,8 @@ export function createAgentRouter({ store, media, broadcastUpdate, dataDir }) {
           path: '/api/v1/agent/search',
           body: {
             search: 'string',
+            searchScope: 'optional title | tags | title_tags | all (default: all)',
+            searchByColor: 'optional boolean (default: false; enables color-keyword pixel matching and color-tone tag matching)',
             tagNames: 'string[]',
             folderId: 'string',
             type: 'all | group | single',
@@ -933,6 +935,8 @@ export function createAgentRouter({ store, media, broadcastUpdate, dataDir }) {
   router.post('/search', (req, res) => {
     const {
       search = '',
+      searchScope = 'all',
+      searchByColor = false,
       tagNames = [],
       folderId = null,
       type = 'all',
@@ -959,6 +963,8 @@ export function createAgentRouter({ store, media, broadcastUpdate, dataDir }) {
       folderId,
       tagIds,
       search,
+      searchScope,
+      searchByColor,
       type,
       color,
     });

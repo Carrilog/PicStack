@@ -34,7 +34,7 @@ PicStack 内置了一套面向多 AI Agent / MCP Server / 视觉多模态工作�
 | `POST /api/v1/agent/images/:imageId/annotate` | 为单张照片写入 `aiDescription`、`aiMetadata` 与独立单图标签（默认 `force: false`，已打标返回 `409`） |
 | `POST /api/v1/agent/assets/:assetId/annotate` | 批量标注整组叠图及其内部多张照片（支持 `imageAnnotations[].replaceTags`，默认自动跳过已打标项，传 `force: true` 才覆盖） |
 | `POST /api/v1/agent/assets/:assetId/rate` | 为素材进行星级打分（`rating: 0..5` + `scoreReason` + `scoreDimensions`），与标签完全解耦，默认 `force: false`（已打分返回 `409`） |
-| `POST /api/v1/agent/search` | 按关键词、标签名、色彩、文件夹、分析状态、`taggingStatus` 组合检索素材 |
+| `POST /api/v1/agent/search` | 按关键词、搜索范围（`searchScope`）、按颜色开关（`searchByColor`）、标签名、色彩、文件夹、分析状态、`taggingStatus` 组合检索素材 |
 
 ---
 

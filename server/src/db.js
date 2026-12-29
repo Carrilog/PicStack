@@ -39,6 +39,76 @@ function colorDistance(hexA, hexB) {
   return Math.sqrt(dr * dr + dg * dg + db * db);
 }
 
+function hexToHsl(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return null;
+  const r = rgb[0] / 255;
+  const g = rgb[1] / 255;
+  const b = rgb[2] / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  return [h, s * 100, l * 100];
+}
+
+const COLOR_KEYWORD_PALETTES = [
+  { keywords: ['咖啡色', '咖啡', '咖色', '棕色', '棕', '褐色', '褐', '焦糖', '木质', 'brown', 'coffee'], topN: 2, matchHsl: ([h, s, l]) => h >= 15 && h <= 38 && s >= 24 && l >= 16 && l <= 50 },
+  { keywords: ['红色', '红', '正红', '暗红', '酒红', 'red', 'crimson'], topN: 3, matchHsl: ([h, s, l]) => (h >= 345 || h <= 14) && s >= 26 && l >= 14 && l <= 62 },
+  { keywords: ['橙色', '橙', '橘色', '橘', '橘红', 'orange'], topN: 2, matchHsl: ([h, s, l]) => h > 14 && h <= 40 && s >= 45 && l > 42 && l <= 70 },
+  { keywords: ['黄色', '黄', '金黄', '鹅黄', '金色', '金', 'yellow', 'gold'], topN: 3, matchHsl: ([h, s, l]) => h > 40 && h <= 65 && s >= 26 && l >= 30 && l <= 82 },
+  { keywords: ['绿色', '绿', '翠绿', '墨绿', '绿意', 'green'], topN: 2, matchHsl: ([h, s, l]) => h > 65 && h <= 160 && s >= 20 && l >= 15 && l <= 75 },
+  { keywords: ['青色', '青', '青蓝', '青绿', 'cyan', 'teal'], topN: 2, matchHsl: ([h, s, l]) => h > 160 && h <= 198 && s >= 22 && l >= 18 && l <= 75 },
+  { keywords: ['蓝色', '蓝', '深蓝', '天蓝', '藏蓝', 'blue'], topN: 2, matchHsl: ([h, s, l]) => h > 198 && h <= 255 && s >= 22 && l >= 15 && l <= 75 },
+  { keywords: ['紫色', '紫', '紫红', 'purple', 'violet'], topN: 3, matchHsl: ([h, s, l]) => h > 255 && h <= 310 && s >= 22 && l >= 18 && l <= 75 },
+  { keywords: ['粉色', '粉', '粉红', '浅粉', 'pink'], topN: 3, matchHsl: ([h, s, l]) => h > 310 && h < 352 && s >= 20 && l >= 45 && l <= 88 },
+  { keywords: ['白色', '白', '米白', '奶油白', 'white', 'cream'], topN: 2, matchHsl: ([_h, s, l]) => l >= 82 && s <= 25 },
+  { keywords: ['灰色', '灰', '冷灰', 'gray', 'grey'], topN: 2, matchHsl: ([_h, s, l]) => s <= 12 && l >= 28 && l <= 76 },
+  { keywords: ['黑色', '黑', '暗调', 'black', 'dark'], topN: 2, matchHsl: ([_h, _s, l]) => l <= 16 },
+];
+
+function resolveColorKeywordPalette(query) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return null;
+  for (const entry of COLOR_KEYWORD_PALETTES) {
+    if (entry.keywords.some((kw) => kw === q || (q.length >= 2 && kw.includes(q)))) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function assetMatchesPalette(asset, palette) {
+  if (!palette) return false;
+  const primaryPool =
+    asset.dominantColors && asset.dominantColors.length > 0
+      ? asset.dominantColors
+      : asset.images?.[0]?.colors || [];
+  const candidates = primaryPool.slice(0, palette.topN || 2);
+  for (const c of candidates) {
+    const hsl = hexToHsl(c);
+    if (hsl && palette.matchHsl(hsl)) return true;
+  }
+  return false;
+}
+
+function matchesNonColorText(text, queryLower) {
+  if (!text || !queryLower) return false;
+  let normalized = String(text).toLowerCase();
+  if (!queryLower.endsWith('色')) {
+    normalized = normalized.replaceAll(`${queryLower}色`, '');
+  }
+  return normalized.includes(queryLower);
+}
+
 function parseJsonSafe(raw, fallback) {
   try {
     const parsed = JSON.parse(raw);
@@ -546,6 +616,8 @@ export function createDatabase(dataDir) {
       folderId = null,
       tagIds = [],
       search = '',
+      searchScope = 'all',
+      searchByColor = false,
       type = 'all',
       minRating = 0,
       color = '',
@@ -553,6 +625,12 @@ export function createDatabase(dataDir) {
       sortBy = 'created_at',
       sortDir = 'desc',
     } = filters;
+
+    const normalizedScope = ['title', 'tags', 'title_tags', 'all'].includes(String(searchScope))
+      ? String(searchScope)
+      : 'all';
+    const allowColorSearch =
+      searchByColor === true || searchByColor === '1' || searchByColor === 'true';
 
     const clauses = [];
     const params = [];
@@ -620,32 +698,77 @@ export function createDatabase(dataDir) {
       params.push(ext.trim().replace(/^\./, ''));
     }
 
-    if (search && search.trim()) {
-      const like = `%${search.trim()}%`;
-      clauses.push(`(
-        a.title LIKE ? OR
-        a.description LIKE ? OR
-        a.ai_description LIKE ? OR
-        a.author LIKE ? OR
-        a.source_url LIKE ? OR
-        EXISTS (
-          SELECT 1 FROM asset_tags ats
-          JOIN tags ts ON ts.id = ats.tag_id
-          WHERE ats.asset_id = a.id AND ts.name LIKE ?
-        ) OR
-        EXISTS (
-          SELECT 1 FROM media_items mis
-          LEFT JOIN media_tags mts ON mts.media_item_id = mis.id
-          LEFT JOIN tags tms ON tms.id = mts.tag_id
-          WHERE mis.asset_id = a.id AND (
-            mis.original_name LIKE ? OR
-            mis.caption LIKE ? OR
-            mis.ai_description LIKE ? OR
-            tms.name LIKE ?
+    const trimmedSearch = search && search.trim() ? search.trim() : '';
+    const colorKeywordPalette =
+      trimmedSearch && allowColorSearch ? resolveColorKeywordPalette(trimmedSearch) : null;
+
+    // When color keyword search is active, text/color OR matching is applied cleanly post-hydration
+    // so both text matches and visually matching dominant-color assets are included.
+    if (trimmedSearch && !colorKeywordPalette) {
+      const like = `%${trimmedSearch}%`;
+      const colorTagGuard = allowColorSearch ? '' : " AND ts.group_name != '光影色调'";
+      const mediaColorTagGuard = allowColorSearch ? '' : " AND (tms.group_name IS NULL OR tms.group_name != '光影色调')";
+
+      if (normalizedScope === 'title') {
+        clauses.push('a.title LIKE ?');
+        params.push(like);
+      } else if (normalizedScope === 'tags') {
+        clauses.push(`(
+          EXISTS (
+            SELECT 1 FROM asset_tags ats
+            JOIN tags ts ON ts.id = ats.tag_id
+            WHERE ats.asset_id = a.id AND ts.name LIKE ?${colorTagGuard}
+          ) OR
+          EXISTS (
+            SELECT 1 FROM media_items mis
+            JOIN media_tags mts ON mts.media_item_id = mis.id
+            JOIN tags tms ON tms.id = mts.tag_id
+            WHERE mis.asset_id = a.id AND tms.name LIKE ?${mediaColorTagGuard}
           )
-        )
-      )`);
-      params.push(like, like, like, like, like, like, like, like, like, like);
+        )`);
+        params.push(like, like);
+      } else if (normalizedScope === 'title_tags') {
+        clauses.push(`(
+          a.title LIKE ? OR
+          EXISTS (
+            SELECT 1 FROM asset_tags ats
+            JOIN tags ts ON ts.id = ats.tag_id
+            WHERE ats.asset_id = a.id AND ts.name LIKE ?${colorTagGuard}
+          ) OR
+          EXISTS (
+            SELECT 1 FROM media_items mis
+            JOIN media_tags mts ON mts.media_item_id = mis.id
+            JOIN tags tms ON tms.id = mts.tag_id
+            WHERE mis.asset_id = a.id AND tms.name LIKE ?${mediaColorTagGuard}
+          )
+        )`);
+        params.push(like, like, like);
+      } else {
+        clauses.push(`(
+          a.title LIKE ? OR
+          a.description LIKE ? OR
+          a.ai_description LIKE ? OR
+          a.author LIKE ? OR
+          a.source_url LIKE ? OR
+          EXISTS (
+            SELECT 1 FROM asset_tags ats
+            JOIN tags ts ON ts.id = ats.tag_id
+            WHERE ats.asset_id = a.id AND ts.name LIKE ?${colorTagGuard}
+          ) OR
+          EXISTS (
+            SELECT 1 FROM media_items mis
+            LEFT JOIN media_tags mts ON mts.media_item_id = mis.id
+            LEFT JOIN tags tms ON tms.id = mts.tag_id
+            WHERE mis.asset_id = a.id AND (
+              mis.original_name LIKE ? OR
+              mis.caption LIKE ? OR
+              mis.ai_description LIKE ? OR
+              (tms.name LIKE ?${mediaColorTagGuard})
+            )
+          )
+        )`);
+        params.push(like, like, like, like, like, like, like, like, like, like);
+      }
     }
 
     const dir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
@@ -673,6 +796,57 @@ export function createDatabase(dataDir) {
 
     const rows = db.prepare(sql).all(...params);
     let assets = hydrateAssets(rows);
+
+    if (trimmedSearch) {
+      const qLower = trimmedSearch.toLowerCase();
+      const matchTextForAsset = (asset) => {
+        const tagMatches = (t) => {
+          if (!allowColorSearch && t.groupName === '光影色调') return false;
+          return allowColorSearch
+            ? (t.name || '').toLowerCase().includes(qLower)
+            : matchesNonColorText(t.name, qLower);
+        };
+        const titleHit = allowColorSearch
+          ? (asset.title || '').toLowerCase().includes(qLower)
+          : matchesNonColorText(asset.title, qLower);
+        if (normalizedScope === 'title') return titleHit;
+
+        const tagsHit =
+          (asset.tags || []).some(tagMatches) ||
+          (asset.images || []).some((img) => (img.tags || []).some(tagMatches));
+        if (normalizedScope === 'tags') return tagsHit;
+        if (normalizedScope === 'title_tags') return titleHit || tagsHit;
+
+        const fieldHit = (val) =>
+          allowColorSearch
+            ? String(val || '').toLowerCase().includes(qLower)
+            : matchesNonColorText(val, qLower);
+
+        return (
+          titleHit ||
+          tagsHit ||
+          fieldHit(asset.description) ||
+          fieldHit(asset.aiDescription) ||
+          fieldHit(asset.author) ||
+          (asset.sourceUrl || '').toLowerCase().includes(qLower) ||
+          (asset.images || []).some(
+            (img) =>
+              fieldHit(img.originalName) ||
+              fieldHit(img.caption) ||
+              fieldHit(img.aiDescription)
+          )
+        );
+      };
+
+      if (colorKeywordPalette) {
+        assets = assets.filter(
+          (asset) => matchTextForAsset(asset) || assetMatchesPalette(asset, colorKeywordPalette)
+        );
+      } else if (!allowColorSearch && !qLower.endsWith('色')) {
+        // Guard against false color-phrase matches such as "咖啡色" when searching "咖啡" with color search disabled
+        assets = assets.filter(matchTextForAsset);
+      }
+    }
 
     if (color && color.trim()) {
       const targetColor = color.trim();

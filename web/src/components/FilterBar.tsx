@@ -1,7 +1,7 @@
 import React from 'react';
-import { Star, RotateCcw, ArrowUpDown, Tag } from 'lucide-react';
+import { Star, RotateCcw, ArrowUpDown, Tag, Palette, Search } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
-import type { SortBy } from '../types';
+import type { SearchScope, SortBy } from '../types';
 
 const COLOR_SWATCHES = [
   '#DC2626',
@@ -29,6 +29,10 @@ export const FilterBar: React.FC = () => {
     setFilterMinRating,
     filterColor,
     setFilterColor,
+    searchScope,
+    setSearchScope,
+    searchByColor,
+    setSearchByColor,
     sortBy,
     sortDir,
     setSort,
@@ -43,6 +47,13 @@ export const FilterBar: React.FC = () => {
     { id: 'image_count', label: '组图张数' },
     { id: 'rating', label: '评分' },
     { id: 'title', label: '名称' },
+  ];
+
+  const scopeOptions: { id: SearchScope; label: string; title: string }[] = [
+    { id: 'title', label: '仅标题', title: '搜索框仅匹配素材标题' },
+    { id: 'tags', label: '仅标签', title: '搜索框仅匹配整组与单图标签' },
+    { id: 'title_tags', label: '标题+标签', title: '搜索框匹配标题与标签，忽略长描述' },
+    { id: 'all', label: '全部', title: '匹配标题、标签、描述、AI 画面特点与作者' },
   ];
 
   const innerContent = (
@@ -77,18 +88,73 @@ export const FilterBar: React.FC = () => {
         ))}
       </div>
 
-      {/* Color Swatch Filter */}
+      {/* Search Scope Filter */}
       <div className="flex items-center gap-1.5">
-        <span className="text-[11px] text-[var(--text-muted)]">色彩</span>
-        <div className="flex items-center gap-1.5">
+        <Search className="h-3 w-3 text-[var(--text-muted)]" />
+        <span className="text-[11px] text-[var(--text-muted)]">搜索</span>
+        <div
+          className={`lg-well flex items-center gap-0.5 p-0.5 ${
+            isGlass ? 'rounded-full' : 'rounded-[6px]'
+          }`}
+        >
+          {scopeOptions.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              title={opt.title}
+              onClick={() => setSearchScope(opt.id)}
+              className={`px-2 py-0.5 text-[11px] transition-all ${
+                isGlass ? 'rounded-full' : 'rounded-[4px]'
+              } ${
+                searchScope === opt.id
+                  ? 'lg-active-item font-medium'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Color Search Toggle + Swatch Filter */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setSearchByColor(!searchByColor)}
+          title={
+            searchByColor
+              ? '已开启按颜色搜索：支持搜颜色词（如咖啡色/绿色）及色板筛选；点击关闭'
+              : '已关闭按颜色搜索：仅按文字搜，不会匹配画面颜色或「XX色」；点击开启'
+          }
+          className={`flex items-center gap-1 px-2 py-0.5 text-[11px] transition-all ${
+            isGlass ? 'rounded-full' : 'rounded-[5px]'
+          } ${
+            searchByColor
+              ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent-text)] ring-1 ring-[var(--accent-ring)]'
+              : 'lg-well text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Palette className="h-3 w-3" />
+          <span>按颜色{searchByColor ? ' · 开' : ' · 关'}</span>
+        </button>
+        <div
+          className={`flex items-center gap-1.5 transition-opacity ${
+            searchByColor ? 'opacity-100' : 'opacity-45 hover:opacity-80'
+          }`}
+        >
           {COLOR_SWATCHES.map((hex) => (
             <button
               key={hex}
               type="button"
               onClick={() => setFilterColor(filterColor === hex ? '' : hex)}
-              title={`按颜色 ${hex} 筛选`}
+              title={
+                searchByColor
+                  ? `按颜色 ${hex} 筛选`
+                  : `点击按颜色 ${hex} 筛选（将自动开启按颜色搜索）`
+              }
               className={`h-3 w-3 rounded-full transition-transform ${
-                filterColor === hex
+                searchByColor && filterColor === hex
                   ? 'scale-125 ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-transparent'
                   : 'ring-1 ring-black/20 hover:scale-115 dark:ring-white/20'
               }`}

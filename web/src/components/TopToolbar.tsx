@@ -19,9 +19,11 @@ import {
   Sun,
   Moon,
   Check,
+  Palette,
+  ChevronDown,
 } from 'lucide-react';
 import { useLibraryStore } from '../store/useLibraryStore';
-import type { DisplayMode, UiTheme } from '../types';
+import type { DisplayMode, SearchScope, UiTheme } from '../types';
 
 const VIEW_LABELS: Record<string, string> = {
   all: '全部',
@@ -33,6 +35,43 @@ const VIEW_LABELS: Record<string, string> = {
   tags: '标签管理',
   trash: '回收站',
 };
+
+const SEARCH_SCOPE_OPTIONS: {
+  id: SearchScope;
+  shortLabel: string;
+  label: string;
+  placeholder: string;
+  desc: string;
+}[] = [
+  {
+    id: 'title',
+    shortLabel: '标题',
+    label: '仅搜标题',
+    placeholder: '仅搜标题...',
+    desc: '只匹配素材标题，避免误命中描述或标签',
+  },
+  {
+    id: 'tags',
+    shortLabel: '标签',
+    label: '仅搜标签',
+    placeholder: '仅搜标签...',
+    desc: '只匹配整组与组内单张照片的标签',
+  },
+  {
+    id: 'title_tags',
+    shortLabel: '标+签',
+    label: '标题 + 标签',
+    placeholder: '搜标题/标签...',
+    desc: '同时匹配标题与标签，忽略长描述噪声',
+  },
+  {
+    id: 'all',
+    shortLabel: '全部',
+    label: '全部内容',
+    placeholder: '搜标题/标签/描述...',
+    desc: '全文搜索标题、标签、描述、AI 特点与作者',
+  },
+];
 
 const THEME_OPTIONS: {
   id: UiTheme;
@@ -89,6 +128,10 @@ export const TopToolbar: React.FC = () => {
     toggleInspector,
     searchQuery,
     setSearchQuery,
+    searchScope,
+    setSearchScope,
+    searchByColor,
+    setSearchByColor,
     selectedIds,
     mergeSelectedIntoGroup,
     setShowSyncModal,
@@ -111,15 +154,24 @@ export const TopToolbar: React.FC = () => {
 
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
+  const [showSearchMenu, setShowSearchMenu] = useState(false);
+  const searchMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!showThemeMenu) return;
+    if (!showThemeMenu && !showSearchMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (e.target instanceof Node && themeMenuRef.current?.contains(e.target)) return;
-      setShowThemeMenu(false);
+      if (showThemeMenu && e.target instanceof Node && !themeMenuRef.current?.contains(e.target)) {
+        setShowThemeMenu(false);
+      }
+      if (showSearchMenu && e.target instanceof Node && !searchMenuRef.current?.contains(e.target)) {
+        setShowSearchMenu(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowThemeMenu(false);
+      if (e.key === 'Escape') {
+        setShowThemeMenu(false);
+        setShowSearchMenu(false);
+      }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown, true);
@@ -127,7 +179,133 @@ export const TopToolbar: React.FC = () => {
       document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [showThemeMenu]);
+  }, [showThemeMenu, showSearchMenu]);
+
+  const currentScopeOption =
+    SEARCH_SCOPE_OPTIONS.find((o) => o.id === searchScope) || SEARCH_SCOPE_OPTIONS[0];
+
+  const renderSearchBox = () => (
+    <div ref={searchMenuRef} className="relative mx-1">
+      <div
+        className={
+          isGlass
+            ? 'lg-well flex h-[28px] w-40 items-center gap-1 rounded-full pr-2 pl-2 transition-all duration-200 focus-within:w-52 lg:w-44 xl:w-48 xl:focus-within:w-60'
+            : 'flex h-[27px] w-48 items-center gap-1 rounded-[6px] border border-white/[0.07] bg-[#141517] pr-2 pl-2 transition-all focus-within:w-60 focus-within:border-white/[0.18]'
+        }
+      >
+        <Search
+          className="h-3 w-3 shrink-0 text-[var(--text-faint)]"
+          strokeWidth={1.85}
+        />
+        <input
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder={
+            searchByColor
+              ? `${currentScopeOption.placeholder.replace('...', '')} · 含颜色`
+              : currentScopeOption.placeholder
+          }
+          className="min-w-0 flex-1 bg-transparent text-[12px] text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none"
+        />
+        {searchQuery && (
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setShowSearchMenu((v) => !v)}
+          title="搜索范围与颜色搜索过滤"
+          className={`flex shrink-0 items-center gap-0.5 px-1.5 py-[1px] text-[10.5px] font-medium transition-colors ${
+            isGlass ? 'rounded-full' : 'rounded-[4px]'
+          } ${
+            showSearchMenu || searchByColor
+              ? 'bg-[var(--accent-soft)] text-[var(--accent-text)]'
+              : 'bg-[var(--chip-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <span>{currentScopeOption.shortLabel}</span>
+          {searchByColor && (
+            <Palette className="h-2.5 w-2.5 text-[var(--accent)]" strokeWidth={2.2} />
+          )}
+          <ChevronDown className="h-2.5 w-2.5 opacity-70" />
+        </button>
+      </div>
+
+      {showSearchMenu && (
+        <div className="lg-popover lg-float-in absolute top-9 right-0 z-[60] w-[268px] rounded-2xl p-2">
+          <div className="px-2 pt-0.5 pb-1.5 text-[10.5px] font-medium tracking-[0.02em] text-[var(--text-muted)]">
+            搜索匹配范围
+          </div>
+          <div className="space-y-0.5">
+            {SEARCH_SCOPE_OPTIONS.map((opt) => {
+              const active = searchScope === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSearchScope(opt.id)}
+                  className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left transition-all ${
+                    active
+                      ? 'lg-active-item'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--hover-surface)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium text-[var(--text-primary)]">
+                      {opt.label}
+                    </div>
+                    <div className="text-[10.5px] text-[var(--text-muted)]">{opt.desc}</div>
+                  </div>
+                  {active && (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                      strokeWidth={2.4}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2 border-t border-[var(--border-hairline)] pt-2">
+            <button
+              type="button"
+              onClick={() => setSearchByColor(!searchByColor)}
+              className="flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[var(--hover-surface)]"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-primary)]">
+                  <Palette className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>允许按颜色搜索</span>
+                </div>
+                <div className="mt-0.5 text-[10.5px] leading-snug text-[var(--text-muted)]">
+                  {searchByColor
+                    ? '已开启：可按颜色词（如咖啡色/绿色）或色板匹配画面主色'
+                    : '已关闭：仅搜文字，不会匹配画面颜色或「咖啡色」等色词'}
+                </div>
+              </div>
+              <span
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  searchByColor ? 'bg-[var(--accent)]' : 'bg-[var(--chip-bg)]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                    searchByColor ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const currentFolder = activeFolderId
     ? folders.find((f) => f.id === activeFolderId)
@@ -138,7 +316,7 @@ export const TopToolbar: React.FC = () => {
     filterTagIds.length +
     (filterType !== 'all' ? 1 : 0) +
     (filterMinRating > 0 ? 1 : 0) +
-    (filterColor ? 1 : 0);
+    (searchByColor && filterColor ? 1 : 0);
 
   const modes: { id: DisplayMode; label: string; icon: React.ReactNode }[] = [
     {
@@ -420,28 +598,8 @@ export const TopToolbar: React.FC = () => {
 
             {renderThemeButton()}
 
-            {/* Recessed Liquid Glass Search Pill */}
-            <div className="lg-well mx-1 flex h-[28px] w-24 items-center gap-1.5 rounded-full px-2.5 transition-all duration-200 focus-within:w-36 lg:w-32 xl:w-36 xl:focus-within:w-48">
-              <Search
-                className="h-3 w-3 shrink-0 text-[var(--text-faint)]"
-                strokeWidth={1.85}
-              />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索"
-                className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder-[var(--text-faint)] outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+            {/* Recessed Liquid Glass Search Pill + Scope/Color Filter */}
+            {renderSearchBox()}
 
             <button
               type="button"
@@ -634,24 +792,7 @@ export const TopToolbar: React.FC = () => {
 
         {renderThemeButton()}
 
-        <div className="mx-1.5 flex h-[27px] w-40 items-center gap-1.5 rounded-[6px] border border-white/[0.07] bg-[#141517] px-2 transition-all focus-within:w-52 focus-within:border-white/[0.18]">
-          <Search className="h-3 w-3 shrink-0 text-[#666B76]" strokeWidth={1.8} />
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索"
-            className="w-full bg-transparent text-[12px] text-[#ECEEF2] placeholder-[#5D626D] outline-none"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="text-[#666B76] hover:text-white"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
+        {renderSearchBox()}
 
         <button
           type="button"
